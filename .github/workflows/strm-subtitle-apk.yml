@@ -21,6 +21,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch and verify the upstream version tag
+        run: |
+          set -euo pipefail
+          git fetch --no-tags https://github.com/damontecres/Wholphin.git refs/tags/v1.1.2:refs/tags/v1.1.2
+          [[ "$(git rev-parse 'refs/tags/v1.1.2^{commit}')" == "c530f5c5f6092880fb21ab29b4f300a74aa66b3b" ]]
+          git merge-base --is-ancestor 'refs/tags/v1.1.2^{commit}' HEAD
+          git describe --tags --long --match='v*'
       - name: Set up the upstream toolchain
         uses: ./.github/actions/setup
       - name: Install the compile SDK
