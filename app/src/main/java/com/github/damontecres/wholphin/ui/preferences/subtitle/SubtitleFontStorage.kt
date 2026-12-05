@@ -69,7 +69,6 @@ internal fun isSubtitleFont(file: File): Boolean =
 internal fun listFontDirectory(
     directory: File,
     access: FontStorageAccess,
-    appOwned: Boolean,
     storageState: String?,
 ): FontListing {
     var exists: Boolean? = null
@@ -86,7 +85,7 @@ internal fun listFontDirectory(
             FontStorageAccess.ALL_FILES_REQUIRED, FontStorageAccess.LEGACY_REQUIRED -> FontDirectoryStatus.PERMISSION_DENIED
             FontStorageAccess.SCOPED -> FontDirectoryStatus.SCOPED_STORAGE
             else -> null
-        }.takeUnless { appOwned }
+        }
     val result =
         try {
             exists = directory.exists()
@@ -123,7 +122,7 @@ internal fun listFontDirectory(
                             listed
                                 .mapNotNull { file ->
                                     // Android excludes other apps' private directories even with All files access.
-                                    if (file.parentFile?.name == "Android" && file.name in setOf("data", "obb") && !appOwned) {
+                                    if (file.parentFile?.name == "Android" && file.name in setOf("data", "obb")) {
                                         skippedAndroidData++
                                         return@mapNotNull null
                                     }
@@ -174,11 +173,10 @@ internal fun listFontDirectory(
         }
 
     Timber.d(
-        "Font directory API=%s access=%s appOwned=%s path=%s mount=%s exists=%s readable=%s listNull=%s total=%s " +
+        "Font directory API=%s access=%s path=%s mount=%s exists=%s readable=%s listNull=%s total=%s " +
             "folders=%s fonts=%s unsupportedExtension=%s protectedAndroidFolders=%s status=%s failure=%s",
         Build.VERSION.SDK_INT,
         access,
-        appOwned,
         directory.path,
         storageState,
         exists,

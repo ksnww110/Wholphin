@@ -25,6 +25,7 @@ import com.github.damontecres.wholphin.ui.seekForward
 import com.github.damontecres.wholphin.ui.toServerString
 import com.github.damontecres.wholphin.util.BlockingList
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.PlaybackActivityReports
 import com.github.damontecres.wholphin.util.PlaybackItemState
 import com.github.damontecres.wholphin.util.TrackActivityPlaybackListener
 import com.github.damontecres.wholphin.util.WholphinDispatchers
@@ -103,6 +104,7 @@ class MusicService
         private val mutex = Mutex()
         var mediaSession: MediaSession? = null
             private set
+        private val activityReports = PlaybackActivityReports(api)
         private var activityTracker: TrackActivityPlaybackListener? = null
         private var websocketJob: Job? = null
 
@@ -128,12 +130,11 @@ class MusicService
                                 .setCallback(TrustAllControllersCallback)
                                 .build()
                         activityTracker =
-                            TrackActivityPlaybackListener(api, player) {
+                            TrackActivityPlaybackListener(player, activityReports) {
                                 state.value.currentItemId?.let { itemId ->
                                     PlaybackItemState(
                                         itemId = itemId,
                                         playMethod = PlayMethod.DIRECT_PLAY,
-//                                        playSessionId = mediaSession?.id,
                                     )
                                 }
                             }.also { player.addListener(it) }
@@ -161,10 +162,7 @@ class MusicService
                 onMain {
                     websocketJob?.cancel()
                     websocketJob = null
-                    activityTracker?.let {
-                        it.release()
-                        player.removeListener(it)
-                    }
+                    activityTracker?.release()
                     activityTracker = null
                     player.stop()
                     player.setMediaItems(emptyList())

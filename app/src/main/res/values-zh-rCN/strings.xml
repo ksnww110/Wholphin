@@ -720,10 +720,8 @@
     <string name="subtitle_close_panel">关闭字幕设置</string>
     <string name="subtitle_back">返回</string>
     <string name="subtitle_parent_folder">上一级文件夹</string>
-    <string name="subtitle_storage_hint">可将字体复制到下方显示的应用专用字体目录。要浏览共享目录，请在「设置 → 播放 → 字体存储访问权限」授权，然后刷新浏览器。</string>
     <string name="subtitle_storage_access">字体存储访问权限</string>
     <string name="subtitle_storage_access_summary">允许 Wholphin 读取共享存储中的字体。Android 11 及以上请为当前安装的 Wholphin 开启「所有文件访问权限」。</string>
-    <string name="subtitle_app_font_folder">应用专用字体目录</string>
     <string name="subtitle_download_folder">下载目录</string>
     <string name="subtitle_shared_font_folder">共享 Fonts 目录</string>
     <string name="subtitle_shared_storage">内部共享存储</string>
@@ -752,13 +750,12 @@
     <string name="playback_track_change_failed">无法启用所选轨道。</string>
     <string name="playback_subtitle_unavailable">无法加载所选字幕。</string>
     <string name="subtitle_empty_directory">当前目录为空。</string>
-    <string name="subtitle_storage_denied">没有读取此目录的权限，请在全局设置中授予存储访问权限，或使用应用专用字体目录。</string>
-    <string name="subtitle_storage_scoped">Android 限制读取共享存储中的非媒体文件，请将字体复制到应用专用字体目录。</string>
+    <string name="subtitle_storage_denied">没有读取此目录的权限。请在「设置 → 高级设置 → 字体存储访问权限」授权，然后返回字体浏览器刷新目录。</string>
+    <string name="subtitle_storage_scoped">此设备的 Android 存储限制阻止 Wholphin 读取共享目录中的字体文件。</string>
     <string name="subtitle_directory_missing">目录不存在或已被移除。</string>
     <string name="subtitle_storage_unmounted">存储卷未挂载或已拔出，请重新连接后刷新。</string>
     <string name="subtitle_storage_granted">已授予共享存储访问权限。返回字体浏览器后可刷新目录。</string>
-    <string name="subtitle_storage_settings_unavailable">此设备无法打开存储权限设置，请使用应用专用字体目录。</string>
-    <string name="subtitle_app_font_instructions">请将 TTF/OTF 文件复制到上方路径。例如设备允许时，可通过 USB 连接电脑复制。复制后选择「刷新目录」，再选择字体。</string>
+    <string name="subtitle_storage_settings_unavailable">此设备无法打开系统存储访问权限设置。</string>
     <string name="subtitle_refresh_directory">刷新目录</string>
     <string name="subtitle_storage_not_granted">共享存储访问未授权。进入 Android 设置后，请为当前安装的 Wholphin 开启「所有文件访问权限」。</string>
     <string name="playback_audio_decoder_unavailable">当前设备无法解码所选音轨。</string>

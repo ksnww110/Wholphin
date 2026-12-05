@@ -14,6 +14,7 @@ import com.github.damontecres.wholphin.preferences.AppPreferencesSerializer
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -88,16 +89,14 @@ class SubtitleFontStorageTest {
         assertEquals(FontDirectoryStatus.NOT_FOUND, enumerate(File(temp.root, "gone")).status)
         assertEquals(
             FontDirectoryStatus.UNMOUNTED,
-            listFontDirectory(temp.root, FontStorageAccess.ALL_FILES_GRANTED, false, Environment.MEDIA_UNMOUNTED).status,
+            listFontDirectory(temp.root, FontStorageAccess.ALL_FILES_GRANTED, Environment.MEDIA_UNMOUNTED).status,
         )
     }
 
     @Test
-    fun reportsPermissionFailureAndReadsAppOwnedStorageWithoutTheGrant() {
-        val font = temp.newFile("Custom.ttf")
+    fun reportsPermissionFailure() {
+        temp.newFile("Custom.ttf")
         assertEquals(FontDirectoryStatus.PERMISSION_DENIED, enumerate(temp.root, FontStorageAccess.ALL_FILES_REQUIRED).status)
-        val own = listFontDirectory(temp.root, FontStorageAccess.ALL_FILES_REQUIRED, true, Environment.MEDIA_MOUNTED)
-        assertEquals(font, own.entries.single().file)
         val denied =
             object : File(temp.root.path) {
                 override fun canRead(): Boolean = false
@@ -121,43 +120,31 @@ class SubtitleFontStorageTest {
 
     @Test
     fun permissionChangeOpensAnAccessibleDefaultFolder() {
-        val app = FontFolder(temp.newFolder("fonts"), R.string.subtitle_app_font_folder, appOwned = true)
         val shared = FontFolder(temp.newFolder("shared"), R.string.subtitle_shared_storage)
-        val roots = listOf(app, shared)
-        assertEquals(app, FontBrowserStorage(FontStorageAccess.ALL_FILES_REQUIRED, roots).defaultRoot)
+        val roots = listOf(shared)
+        assertNull(FontBrowserStorage(FontStorageAccess.ALL_FILES_REQUIRED, roots).defaultRoot)
         assertEquals(shared, FontBrowserStorage(FontStorageAccess.ALL_FILES_GRANTED, roots).defaultRoot)
-        assertEquals(app, FontBrowserStorage(FontStorageAccess.ALL_FILES_REQUIRED, roots).defaultRoot)
+        assertNull(FontBrowserStorage(FontStorageAccess.ALL_FILES_REQUIRED, roots).defaultRoot)
     }
 
     @Test
-    fun privateFontDirectoryIsUsedWhenExternalAppStorageIsUnreadable() =
+    fun storageListsPublicFoldersWithoutCreatingAppFontFolders() =
         runBlocking {
-            val unreadable =
-                object : File(temp.newFolder("external-fonts").path) {
-                    override fun canRead(): Boolean = false
-                }
             val privateFiles = temp.newFolder("private-files")
             val context =
                 mockk<Context>(relaxed = true) {
-                    every { getExternalFilesDir("fonts") } returns unreadable
-                    every { getExternalFilesDirs("fonts") } returns arrayOf(unreadable)
                     every { filesDir } returns privateFiles
                     every { getSystemService(StorageManager::class.java) } returns null
                 }
-            val library = SubtitleFontLibrary(context, mockk())
-            val storage = library.storage()
-            val root = checkNotNull(storage.defaultRoot)
-            assertEquals(File(privateFiles, "Fonts"), root.file)
-            assertTrue(root.appOwned)
-            val font = File(root.file, "Readable.ttf").apply { writeText("font placeholder") }
+            val storage = SubtitleFontLibrary(context, mockk()).storage()
+
             assertEquals(
-                font,
-                library
-                    .list(root.file, root)
-                    .entries
-                    .single()
-                    .file,
+                listOf(R.string.subtitle_download_folder, R.string.subtitle_shared_font_folder, R.string.subtitle_shared_storage),
+                storage.roots.map { it.label },
             )
+            assertFalse(File(privateFiles, "Fonts").exists())
+            verify(exactly = 0) { context.getExternalFilesDir(any()) }
+            verify(exactly = 0) { context.getExternalFilesDirs(any()) }
         }
 
     @Test
@@ -229,5 +216,5 @@ class SubtitleFontStorageTest {
     private fun enumerate(
         folder: File,
         access: FontStorageAccess = FontStorageAccess.ALL_FILES_GRANTED,
-    ) = listFontDirectory(folder, access, appOwned = false, storageState = Environment.MEDIA_MOUNTED)
+    ) = listFontDirectory(folder, access, storageState = Environment.MEDIA_MOUNTED)
 }

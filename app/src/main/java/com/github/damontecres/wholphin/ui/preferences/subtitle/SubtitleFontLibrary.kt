@@ -167,15 +167,8 @@ internal class SubtitleFontLibrary(
     suspend fun storage(): FontBrowserStorage =
         withContext(Dispatchers.IO) {
             val access = fontStorageAccess(context)
-            val primaryAppFolder = context.getExternalFilesDir("fonts")
-            val appFolders = listOfNotNull(primaryAppFolder) + context.getExternalFilesDirs("fonts").filterNotNull()
             val roots =
                 buildList {
-                    val legacyFolder = primaryAppFolder?.parentFile?.let { File(it, "Fonts") }?.takeIf { it.isDirectory }
-                    (appFolders + listOfNotNull(legacyFolder) + File(context.filesDir, "Fonts")).forEach { folder ->
-                        val readable = runCatching { (folder.isDirectory || folder.mkdirs()) && folder.canRead() }.getOrDefault(false)
-                        if (readable) add(FontFolder(folder, R.string.subtitle_app_font_folder, appOwned = true))
-                    }
                     add(
                         FontFolder(
                             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
@@ -195,8 +188,10 @@ internal class SubtitleFontLibrary(
                             .forEach(::add)
                     } else {
                         // Each mounted app-specific external directory identifies a volume even on older TVs.
-                        appFolders
+                        context
+                            .getExternalFilesDirs(null)
                             .drop(1)
+                            .filterNotNull()
                             .mapNotNull { folder ->
                                 folder.path
                                     .substringBefore("/Android/", missingDelimiterValue = "")
@@ -214,15 +209,10 @@ internal class SubtitleFontLibrary(
         root: FontFolder,
     ): FontListing =
         withContext(Dispatchers.IO) {
-            val mount =
-                if (root.file.path.startsWith(context.filesDir.path + File.separator)) {
-                    null
-                } else {
-                    Environment.getExternalStorageState(root.file)
-                }
+            val mount = Environment.getExternalStorageState(root.file)
             val access = fontStorageAccess(context, root.file)
             Timber.d("Font directory request package=%s api=%s access=%s", context.packageName, Build.VERSION.SDK_INT, access)
-            listFontDirectory(directory, access, root.appOwned, mount)
+            listFontDirectory(directory, access, mount)
         }
 
     private fun fontFile(id: String) = File(importDirectory, "$id.font")
@@ -296,9 +286,9 @@ internal data class FontBrowserStorage(
     val defaultRoot: FontFolder?
         get() =
             if (access == FontStorageAccess.ALL_FILES_GRANTED || access == FontStorageAccess.LEGACY_GRANTED) {
-                roots.firstOrNull { it.label == R.string.subtitle_shared_storage } ?: roots.firstOrNull { it.appOwned }
+                roots.firstOrNull { it.label == R.string.subtitle_shared_storage }
             } else {
-                roots.firstOrNull { it.appOwned }
+                null
             }
 }
 
@@ -306,7 +296,6 @@ internal data class FontFolder(
     val file: File,
     val label: Int? = null,
     val name: String? = null,
-    val appOwned: Boolean = false,
 )
 
 private fun InterfacePreferences.Builder.editSubtitleProfile(

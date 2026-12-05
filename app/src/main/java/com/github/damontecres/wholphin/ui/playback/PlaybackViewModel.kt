@@ -72,6 +72,7 @@ import com.github.damontecres.wholphin.ui.seekForward
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.PlaybackActivityReports
 import com.github.damontecres.wholphin.util.PlaybackItemState
 import com.github.damontecres.wholphin.util.TrackActivityPlaybackListener
 import com.github.damontecres.wholphin.util.WholphinDispatchers
@@ -228,6 +229,7 @@ class PlaybackViewModel
             viewModelScope.launch(ExceptionHandler()) { subtitleFontLibrary.editStyle(hdr, change) }
         }
 
+        private val activityReports = PlaybackActivityReports(api)
         private var activityListener: TrackActivityPlaybackListener? = null
         private var trackChangeListener: TracksChangedListener? = null
         private val jobs = mutableListOf<Job>()
@@ -258,10 +260,7 @@ class PlaybackViewModel
                 player.removeListener(this@PlaybackViewModel)
                 (player as? ExoPlayer)?.removeAnalyticsListener(this@PlaybackViewModel)
 
-                this@PlaybackViewModel.activityListener?.let {
-                    it.release()
-                    player.removeListener(it)
-                }
+                stopReportingPlayback()
                 clearTrackListener()
                 pendingTrackSwitch = null
                 installedStreamRequest = 0L
@@ -1253,12 +1252,7 @@ class PlaybackViewModel
             positionMs: Long,
         ) {
             clearTrackListener()
-            activityListener?.let {
-                it.release()
-                player.removeListener(it)
-            }
-            val playbackItemState = PlaybackItemState(playback)
-            activityListener = TrackActivityPlaybackListener(api, player) { playbackItemState }.also(player::addListener)
+            stopReportingPlayback()
             installedStreamRequest = request
             installedPlaySession = playback.playSessionId
             _state.update {
@@ -1278,6 +1272,10 @@ class PlaybackViewModel
                 playback.subtitleIndex,
             )
             player.setMediaItem(media, positionMs)
+            activityListener =
+                TrackActivityPlaybackListener(player, activityReports) {
+                    state.value.currentPlayback?.let(::PlaybackItemState)
+                }.also(player::addListener)
             startingMedia = false
         }
 
@@ -1326,6 +1324,7 @@ class PlaybackViewModel
             if (!auxiliary) {
                 clearTrackListener()
                 pendingTrackSwitch = null
+                stopReportingPlayback()
                 activePlayer.stop()
                 _state.update {
                     it.copy(loading = LoadingState.Error(detail ?: context.getString(message), exception))
@@ -1831,6 +1830,10 @@ class PlaybackViewModel
             Timber.v("release")
             ++streamRequest
             disconnectPlayer()
+        }
+
+        private fun stopReportingPlayback() {
+            activityListener?.release()
             activityListener = null
         }
 

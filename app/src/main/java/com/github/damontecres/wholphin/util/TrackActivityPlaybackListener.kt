@@ -3,177 +3,133 @@ package com.github.damontecres.wholphin.util
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.playback.CurrentPlayback
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.withContext
-import org.jellyfin.sdk.api.client.ApiClient
-import org.jellyfin.sdk.api.client.extensions.playStateApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.PlayMethod
-import org.jellyfin.sdk.model.api.PlaybackOrder
-import org.jellyfin.sdk.model.api.PlaybackProgressInfo
-import org.jellyfin.sdk.model.api.PlaybackStartInfo
-import org.jellyfin.sdk.model.api.PlaybackStopInfo
-import org.jellyfin.sdk.model.api.RepeatMode
-import org.jellyfin.sdk.model.extensions.inWholeTicks
-import timber.log.Timber
-import java.util.Timer
-import java.util.TimerTask
 import java.util.UUID
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Listens to playback and periodically saves playback activity to the server
+ * Takes playback snapshots on the player's application thread. The report queue can finish
+ * sending them after the player and its UI have been disposed.
  */
 @OptIn(UnstableApi::class)
-class TrackActivityPlaybackListener(
-    private val api: ApiClient,
+internal class TrackActivityPlaybackListener(
     private val player: Player,
+    private val reports: PlaybackActivityReports,
     private val getState: () -> PlaybackItemState?,
 ) : Player.Listener {
-    private val coroutineScope = CoroutineScope(WholphinDispatchers.Main)
-    private val task: TimerTask =
-        object : TimerTask() {
-            override fun run() {
-                try {
-                    saveActivity(-1L)
-                } catch (ex: Exception) {
-                    Timber.w(ex, "Exception during track activity timer")
-                }
-            }
+    private val scope = CoroutineScope(WholphinDispatchers.Main)
+    private var progressJob: Job? = null
+    private var lastSnapshot: PlaybackSnapshot? = null
+    private var released = false
+
+    override fun onEvents(
+        player: Player,
+        events: Player.Events,
+    ) {
+        if (events.containsAny(
+                Player.EVENT_IS_PLAYING_CHANGED,
+                Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                Player.EVENT_PLAYBACK_STATE_CHANGED,
+                Player.EVENT_MEDIA_ITEM_TRANSITION,
+                Player.EVENT_POSITION_DISCONTINUITY,
+                Player.EVENT_TRACKS_CHANGED,
+            )
+        ) {
+            update()
         }
+    }
 
-    @Volatile
-    private var initialized = false
-
-    fun init() {
-        launch("reportPlaybackStart") {
-            getState.invoke()?.let { state ->
-                Timber.v("reportPlaybackStart for ${state.itemId}")
-                api.playStateApi.reportPlaybackStart(
-                    PlaybackStartInfo(
-                        canSeek = true,
-                        itemId = state.itemId,
-                        isPaused = withContext(WholphinDispatchers.Main) { !player.isPlaying },
-                        playMethod = state.playMethod,
-                        repeatMode = RepeatMode.REPEAT_NONE,
-                        playbackOrder = PlaybackOrder.DEFAULT,
-                        isMuted = false,
-                        audioStreamIndex = state.audioStreamIndex,
-                        subtitleStreamIndex = state.subtitleStreamIndex,
-                        playSessionId = state.playSessionId,
-                        liveStreamId = state.liveStreamId,
-                    ),
-                )
-
-                val delay = 5.seconds.inWholeMilliseconds
-                // Every x seconds, check if the video is playing
-                TIMER.schedule(task, delay, delay)
-                initialized = true
-            }
+    override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo,
+        newPosition: Player.PositionInfo,
+        reason: Int,
+    ) {
+        val previous = lastSnapshot ?: return
+        if (oldPosition.mediaItem?.mediaId == previous.state.itemId.toString() &&
+            oldPosition.mediaItem?.mediaId != newPosition.mediaItem?.mediaId
+        ) {
+            lastSnapshot = previous.copy(positionMs = oldPosition.positionMs.takeIf { it >= 0 } ?: previous.positionMs)
         }
+    }
+
+    private fun update(periodic: Boolean = false) {
+        if (released) return
+        val state = getState()
+        val previous = lastSnapshot
+        if (previous != null && (state == null || !previous.state.sameSessionAs(state))) {
+            reports.enqueue(PlaybackActivityReports.Event.STOP, previous)
+            lastSnapshot = null
+        }
+        if (state == null) return
+        if (lastSnapshot == null && !player.isPlaying) return
+
+        val current = snapshot(state, lastSnapshot)
+        if (lastSnapshot == null) {
+            reports.enqueue(PlaybackActivityReports.Event.START, current)
+            if (progressJob == null) {
+                progressJob =
+                    scope.launch {
+                        while (true) {
+                            delay(5.seconds)
+                            update(periodic = true)
+                        }
+                    }
+            }
+        } else if (current != lastSnapshot || (periodic && player.playbackState != Player.STATE_ENDED)) {
+            reports.enqueue(PlaybackActivityReports.Event.PROGRESS, current)
+        }
+        lastSnapshot = current
+    }
+
+    private fun snapshot(
+        state: PlaybackItemState,
+        previous: PlaybackSnapshot?,
+    ): PlaybackSnapshot {
+        val ended = player.playbackState == Player.STATE_ENDED
+        val position = if (ended && player.duration >= 0) player.duration else player.currentPosition
+        return PlaybackSnapshot(
+            state = state,
+            positionMs = position.takeIf { it >= 0 } ?: previous?.positionMs ?: 0,
+            canSeek = player.isCurrentMediaItemSeekable,
+            paused = ended || !player.playWhenReady,
+        )
     }
 
     fun release() {
-//        player.removeListener(this)
-        task.cancel()
-        TIMER.purge()
-        val position = player.currentPosition.milliseconds
-        launch("reportPlaybackStopped") {
-            getState.invoke()?.let { state ->
-                Timber.v("reportPlaybackStopped for ${state.itemId} at $position")
-                if (position < Duration.ZERO) {
-                    Timber.w("Negative position when reporting playback stopped: %s", position)
-                }
-                api.playStateApi.reportPlaybackStopped(
-                    PlaybackStopInfo(
-                        itemId = state.itemId,
-                        positionTicks = position.inWholeTicks.takeIf { it >= 0 },
-                        failed = false,
-                        playSessionId = state.playSessionId,
-                        liveStreamId = state.liveStreamId,
-                    ),
-                )
-            }
+        if (released) return
+        released = true
+        progressJob?.cancel()
+        player.removeListener(this)
+        val previous = lastSnapshot
+        val state = getState()
+        if (previous != null) {
+            val finalSnapshot =
+                if (state != null && previous.state.sameSessionAs(state)) snapshot(state, previous) else previous
+            reports.enqueue(PlaybackActivityReports.Event.STOP, finalSnapshot)
+        } else if (state != null && (state.liveStreamId != null || state.playMethod != PlayMethod.DIRECT_PLAY)) {
+            // Close server-side streaming resources even if playback never began.
+            reports.enqueue(PlaybackActivityReports.Event.STOP, snapshot(state, null), failed = true)
         }
-    }
-
-    override fun onIsPlayingChanged(isPlaying: Boolean) {
-        if (initialized) {
-            saveActivity(-1)
-        } else if (isPlaying) {
-            init()
-        }
-    }
-
-    override fun onPlaybackStateChanged(playbackState: Int) {
-        if (playbackState == Player.STATE_ENDED) {
-            Timber.v("onPlaybackStateChanged STATE_ENDED")
-            saveActivity(player.duration)
-        }
-    }
-
-    private fun saveActivity(position: Long) {
-        launch("saveActivity") {
-            getState.invoke()?.let { state ->
-                val calcPosition =
-                    withContext(WholphinDispatchers.Main) {
-                        (if (position >= 0) position else player.currentPosition)
-                    }
-                if (calcPosition > 0) {
-                    val isPaused = withContext(WholphinDispatchers.Main) { !player.isPlaying }
-                    Timber.v("saveActivity: itemId=${state.itemId}, pos=$calcPosition")
-                    api.playStateApi.reportPlaybackProgress(
-                        PlaybackProgressInfo(
-                            itemId = state.itemId,
-                            positionTicks = calcPosition.milliseconds.inWholeTicks,
-                            canSeek = true,
-                            isPaused = isPaused,
-                            isMuted = false,
-                            playMethod = state.playMethod,
-                            repeatMode = RepeatMode.REPEAT_NONE,
-                            playbackOrder = PlaybackOrder.DEFAULT,
-                            audioStreamIndex = state.audioStreamIndex,
-                            subtitleStreamIndex = state.subtitleStreamIndex,
-                            playSessionId = state.playSessionId,
-                            liveStreamId = state.liveStreamId,
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    private fun launch(
-        name: String,
-        block: suspend CoroutineScope.() -> Unit,
-    ) {
-        coroutineScope.launchIO {
-            try {
-                block.invoke(this)
-            } catch (ex: Exception) {
-                Timber.w(ex, "Exception during %s", name)
-            }
-        }
-    }
-
-    companion object {
-        private const val TAG = "TrackActivityPlaybackListener"
-
-        private val TIMER by lazy { Timer("$TAG-timer", true) }
+        lastSnapshot = null
     }
 }
 
-data class PlaybackItemState(
+internal data class PlaybackItemState(
     val itemId: UUID,
     val playMethod: PlayMethod,
     val audioStreamIndex: Int? = null,
     val subtitleStreamIndex: Int? = null,
     val playSessionId: String? = null,
     val liveStreamId: String? = null,
+    val mediaSourceId: String? = null,
 ) {
+    fun sameSessionAs(other: PlaybackItemState): Boolean = itemId == other.itemId && playSessionId == other.playSessionId
+
     constructor(
         playback: CurrentPlayback,
     ) : this(
@@ -183,5 +139,13 @@ data class PlaybackItemState(
         subtitleStreamIndex = playback.subtitleIndex.takeIf { it >= 0 },
         playSessionId = playback.playSessionId,
         liveStreamId = playback.liveStreamId,
+        mediaSourceId = playback.mediaSourceInfo.id,
     )
 }
+
+internal data class PlaybackSnapshot(
+    val state: PlaybackItemState,
+    val positionMs: Long,
+    val canSeek: Boolean,
+    val paused: Boolean,
+)

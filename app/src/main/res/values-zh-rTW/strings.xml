@@ -752,10 +752,8 @@
     <string name="subtitle_close_panel">關閉字幕設定</string>
     <string name="subtitle_back">返回</string>
     <string name="subtitle_parent_folder">上一層資料夾</string>
-    <string name="subtitle_storage_hint">可以將字型複製到下方所示的應用程式專用字型資料夾。若要瀏覽共用資料夾，請在「設定 → 播放 → 字型儲存空間存取權」授權，然後重新整理瀏覽器。</string>
     <string name="subtitle_storage_access">字型儲存空間存取權</string>
     <string name="subtitle_storage_access_summary">允許 Wholphin 讀取共用儲存空間中的字型。Android 11 以上請為目前安裝的 Wholphin 開啟「所有檔案存取權」。</string>
-    <string name="subtitle_app_font_folder">應用程式專用字型資料夾</string>
     <string name="subtitle_download_folder">下載資料夾</string>
     <string name="subtitle_shared_font_folder">共用 Fonts 資料夾</string>
     <string name="subtitle_shared_storage">內部共用儲存空間</string>
@@ -784,13 +782,12 @@
     <string name="playback_track_change_failed">無法啟用選取的軌道。</string>
     <string name="playback_subtitle_unavailable">無法載入選取的字幕。</string>
     <string name="subtitle_empty_directory">目前的資料夾是空的。</string>
-    <string name="subtitle_storage_denied">沒有讀取此資料夾的權限，請在應用程式設定中授予儲存空間存取權，或使用專用字型資料夾。</string>
-    <string name="subtitle_storage_scoped">Android 限制讀取共用儲存空間中的非媒體檔案，請將字型複製到應用程式專用字型資料夾。</string>
+    <string name="subtitle_storage_denied">沒有讀取此資料夾的權限。請在「設定 → 進階設定 → 字型儲存空間存取權」授權，再返回字型瀏覽器重新整理。</string>
+    <string name="subtitle_storage_scoped">此裝置的 Android 儲存空間限制阻止 Wholphin 讀取共用資料夾中的字型檔案。</string>
     <string name="subtitle_directory_missing">資料夾不存在或已移除。</string>
     <string name="subtitle_storage_unmounted">儲存磁碟區尚未掛載或已移除，請重新連接後重新整理。</string>
     <string name="subtitle_storage_granted">已授予共用儲存空間存取權。返回字型瀏覽器後即可重新整理資料夾。</string>
-    <string name="subtitle_storage_settings_unavailable">此裝置無法開啟儲存空間權限設定，請使用應用程式專用字型資料夾。</string>
-    <string name="subtitle_app_font_instructions">請將 TTF/OTF 檔案複製到上方路徑。例如裝置允許時，可透過 USB 連接電腦複製。完成後請重新整理資料夾，再選擇字型。</string>
+    <string name="subtitle_storage_settings_unavailable">此裝置無法開啟系統儲存空間存取權設定。</string>
     <string name="subtitle_refresh_directory">重新整理資料夾</string>
     <string name="subtitle_storage_not_granted">尚未授權存取共用儲存空間。請到 Android 設定為目前安裝的 Wholphin 開啟「所有檔案存取權」。</string>
     <string name="playback_audio_decoder_unavailable">目前的裝置無法解碼所選音軌。</string>

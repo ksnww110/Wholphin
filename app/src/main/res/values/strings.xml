@@ -1009,10 +1009,8 @@
     <string name="subtitle_close_panel">Close subtitle settings</string>
     <string name="subtitle_back">Back</string>
     <string name="subtitle_parent_folder">Parent folder</string>
-    <string name="subtitle_storage_hint">Copy fonts to the app font folder shown below, or grant this app storage access in Settings → Playback, then refresh the browser.</string>
     <string name="subtitle_storage_access">Font storage access</string>
     <string name="subtitle_storage_access_summary">Allow Wholphin to read font files in shared storage. On Android 11 or newer, enable All files access for this installation.</string>
-    <string name="subtitle_app_font_folder">App font folder</string>
     <string name="subtitle_download_folder">Download</string>
     <string name="subtitle_shared_font_folder">Shared Fonts folder</string>
     <string name="subtitle_shared_storage">Shared internal storage</string>
@@ -1041,13 +1039,12 @@
     <string name="playback_track_change_failed">The selected track could not be enabled.</string>
     <string name="playback_subtitle_unavailable">The selected subtitle could not be loaded.</string>
     <string name="subtitle_empty_directory">This folder is empty.</string>
-    <string name="subtitle_storage_denied">This folder requires storage access. Grant it in the main app settings, or use the app font folder.</string>
-    <string name="subtitle_storage_scoped">Android restricts access to non-media files in shared storage. Copy your fonts into the app font folder.</string>
+    <string name="subtitle_storage_denied">To browse shared folders, open Settings → Advanced Settings → Font storage access, grant access, and refresh the browser.</string>
+    <string name="subtitle_storage_scoped">This Android device restricts Wholphin from reading font files in shared storage.</string>
     <string name="subtitle_directory_missing">This folder no longer exists.</string>
     <string name="subtitle_storage_unmounted">This storage volume is unmounted or unavailable. Reconnect it and refresh.</string>
     <string name="subtitle_storage_granted">Shared storage access is enabled. Return to the font browser and refresh.</string>
-    <string name="subtitle_storage_settings_unavailable">This device could not open storage permission settings. Use the app font folder.</string>
-    <string name="subtitle_app_font_instructions">Copy TTF/OTF files to the path above, for example over USB from a computer if the device exposes this folder. Then choose Refresh and select a font.</string>
+    <string name="subtitle_storage_settings_unavailable">This device could not open the system settings for storage access.</string>
     <string name="subtitle_refresh_directory">Refresh folder</string>
     <string name="subtitle_storage_not_granted">Shared storage access is off. Open Android settings to enable All files access for this Wholphin installation.</string>
     <string name="playback_audio_decoder_unavailable">This device cannot decode the selected audio track.</string>

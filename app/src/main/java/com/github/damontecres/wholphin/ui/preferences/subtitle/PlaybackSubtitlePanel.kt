@@ -148,10 +148,8 @@ internal fun PlaybackSubtitlePanel(
             val loaded = storage ?: return@LaunchedEffect
             if (screen == Screen.BROWSE && lastStorageAccess != loaded.access) {
                 lastStorageAccess = loaded.access
-                loaded.defaultRoot?.let { root ->
-                    storageRoot = root
-                    folderPath = listOf(root.file)
-                }
+                storageRoot = loaded.defaultRoot
+                folderPath = listOfNotNull(loaded.defaultRoot?.file)
             }
         }
         val files by produceState<FontListing?>(null, folder, storageRoot, refresh) {
@@ -297,7 +295,19 @@ internal fun PlaybackSubtitlePanel(
                             PanelItem(title = stringResource(R.string.subtitle_refresh_directory), onClick = { refresh++ })
                         }
                         if (directory == null) {
-                            item { Text(stringResource(R.string.subtitle_storage_hint), modifier = Modifier.padding(8.dp)) }
+                            val permissionMessage =
+                                when (storage?.access) {
+                                    FontStorageAccess.ALL_FILES_REQUIRED,
+                                    FontStorageAccess.LEGACY_REQUIRED,
+                                    -> R.string.subtitle_storage_denied
+
+                                    FontStorageAccess.SCOPED -> R.string.subtitle_storage_scoped
+
+                                    else -> null
+                                }
+                            if (permissionMessage != null) {
+                                item { Text(stringResource(permissionMessage), modifier = Modifier.padding(8.dp)) }
+                            }
                             items(storage?.roots.orEmpty(), key = { it.file.absolutePath }) { root ->
                                 PanelItem(
                                     title = root.label?.let { stringResource(it) } ?: root.name.orEmpty(),
@@ -315,12 +325,6 @@ internal fun PlaybackSubtitlePanel(
                                     supporting = directory.absolutePath,
                                     onClick = { folderPath = folderPath.dropLast(1) },
                                 )
-                            }
-                            if (storageRoot?.appOwned == true) {
-                                item { Text(stringResource(R.string.subtitle_app_font_instructions), modifier = Modifier.padding(8.dp)) }
-                                if (storage?.access == FontStorageAccess.ALL_FILES_REQUIRED) {
-                                    item { Text(stringResource(R.string.subtitle_storage_denied), modifier = Modifier.padding(8.dp)) }
-                                }
                             }
                             val listing = files
                             val statusMessage = if (listing == null) R.string.subtitle_fonts_loading else listing.status.message
