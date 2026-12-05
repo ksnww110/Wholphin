@@ -3,15 +3,20 @@
 package com.github.damontecres.wholphin.services
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.util.Base64
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSourceInputStream
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -25,6 +30,8 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.text.SubtitleParser
+import androidx.media3.extractor.text.subrip.SubripParser
 import androidx.media3.session.MediaSession
 import com.github.damontecres.wholphin.mpv.MpvPlayer
 import com.github.damontecres.wholphin.preferences.AppPreferences
@@ -33,6 +40,7 @@ import com.github.damontecres.wholphin.preferences.MediaExtensionStatus
 import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.get
 import com.github.damontecres.wholphin.services.hilt.AuthOkHttpClient
+import com.github.damontecres.wholphin.services.hilt.StandardOkHttpClient
 import com.github.damontecres.wholphin.util.BitstreamFilter
 import com.github.damontecres.wholphin.util.BitstreamFilteringCodecAdapterFactory
 import com.github.damontecres.wholphin.util.DolbyVisionProfile7Conversion
@@ -51,6 +59,8 @@ import io.github.peerless2012.ass.media.type.AssRenderType
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import timber.log.Timber
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.lang.reflect.Constructor
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -65,7 +75,51 @@ class PlayerFactory
         @param:ApplicationContext private val context: Context,
         @param:AuthOkHttpClient private val authOkHttpClient: OkHttpClient,
         private val deviceProfileService: DeviceProfileService,
+        @param:StandardOkHttpClient private val standardOkHttpClient: OkHttpClient,
     ) {
+        private val videoHttpClient by lazy {
+            standardOkHttpClient
+                .newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .addInterceptor(MediaRedirectInterceptor())
+                .build()
+        }
+
+        private val videoDataSourceFactory by lazy {
+            DefaultDataSource.Factory(context, OkHttpDataSource.Factory(videoHttpClient))
+        }
+
+        /** Fetch the sidecar before installing it, so an HTTP failure cannot fail the video source. */
+        internal fun readVideoSubtitle(
+            uri: Uri,
+            mimeType: String,
+        ): Uri {
+            val bytes =
+                DataSourceInputStream(videoDataSourceFactory.createDataSource(), DataSpec(uri)).use { input ->
+                    val result = ByteArrayOutputStream()
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (result.size() + count > MAX_SUBTITLE_BYTES) throw IOException("Subtitle response exceeds 4 MiB")
+                        result.write(buffer, 0, count)
+                    }
+                    if (result.size() == 0) throw IOException("Empty subtitle response")
+                    result.toByteArray()
+                }
+            if (mimeType == MimeTypes.APPLICATION_SUBRIP) {
+                var valid = false
+                SubripParser().parse(bytes, SubtitleParser.OutputOptions.allCues()) { if (it.cues.isNotEmpty()) valid = true }
+                if (!valid) throw IOException("Subtitle response contains no SubRip cues")
+            }
+            return Uri.parse("data:$mimeType;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}")
+        }
+
+        private companion object {
+            const val MAX_SUBTITLE_BYTES = 4 * 1024 * 1024
+        }
+
         @Volatile
         var currentPlayer: Player? = null
             private set
@@ -120,7 +174,7 @@ class PlayerFactory
                                 MediaExtensionStatus.MES_DISABLED -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
                                 else -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
                             }
-                        val dataSourceFactory = DefaultDataSource.Factory(context)
+                        val dataSourceFactory = videoDataSourceFactory
                         val extractorsFactory = createExtractorsFactory()
 
                         // Applied outermost so that a profile 7 track is advertised as 8.1 whichever

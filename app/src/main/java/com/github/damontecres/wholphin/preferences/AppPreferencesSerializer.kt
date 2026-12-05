@@ -273,6 +273,18 @@ inline fun AppPreferences.updateExperimentalPreferences(block: ExperimentalPrefe
     }
 
 fun SubtitlePreferences.Builder.resetSubtitles() {
+    clearFontId()
+    clearFontSizeOffset()
+    clearShadowEnabled()
+    clearShadowColor()
+    clearShadowOpacity()
+    clearShadowDistance()
+    clearShadowOffsetX()
+    clearShadowOffsetY()
+    clearShadowRadius()
+    clearOutlineEnabled()
+    clearOverrideAssText()
+    clearVerticalOffset()
     fontSize = SubtitleSettings.FontSize.defaultValue.toInt()
     fontColor = SubtitleSettings.FontColor.defaultValue.toArgb()
     fontBold = SubtitleSettings.FontBold.defaultValue

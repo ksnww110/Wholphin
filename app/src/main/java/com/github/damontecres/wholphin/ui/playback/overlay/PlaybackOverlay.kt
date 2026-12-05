@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -83,6 +84,7 @@ fun PlaybackOverlay(
     seekForward: Duration,
     onPlaybackActionClick: (PlaybackAction) -> Unit,
     onClickPlaybackDialogType: (PlaybackDialogType) -> Unit,
+    captionsFocusRequester: FocusRequester? = null,
     onSeekBarChange: (Long) -> Unit,
     showDebugInfo: Boolean,
     currentPlayback: CurrentPlayback?,
@@ -200,6 +202,7 @@ fun PlaybackOverlay(
                         seekForward = seekForward,
                         onPlaybackActionClick = onPlaybackActionClick,
                         onClickPlaybackDialogType = onClickPlaybackDialogType,
+                        captionsFocusRequester = captionsFocusRequester,
                         onSeekBarChange = {
                             onSeekBarChange(it)
                             seekProgressMs = it

@@ -1,0 +1,59 @@
+name: STRM and subtitle APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/strm-subtitle-enhancement
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Set up the upstream toolchain
+        uses: ./.github/actions/setup
+      - name: Install the compile SDK
+        run: sdkmanager 'platforms;android-37.0'
+      - name: Test the Android app and build signed debug splits
+        env:
+          ORG_GRADLE_PROJECT_WholphinExtensionsUsername: ${{ secrets.EXTENSIONS_USERNAME }}
+          ORG_GRADLE_PROJECT_WholphinExtensionsPassword: ${{ secrets.EXTENSIONS_PASSWORD }}
+        run: |
+          if [[ -z "$ORG_GRADLE_PROJECT_WholphinExtensionsUsername" || -z "$ORG_GRADLE_PROJECT_WholphinExtensionsPassword" ]]; then
+            echo "::error::Set EXTENSIONS_USERNAME and EXTENSIONS_PASSWORD for the upstream native dependencies."
+            exit 1
+          fi
+          ./gradlew :app:testDefaultDebugUnitTest :app:assembleDefaultDebug --no-daemon
+      - name: Verify ARM APKs
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION"
+          mkdir arm-apks
+          for abi in arm64-v8a armeabi-v7a; do
+            mapfile -t splits < <(find app/build/outputs/apk/default/debug -name "*-$abi.apk")
+            [[ ${#splits[@]} -eq 1 ]]
+            apk="${splits[0]}"
+            "$tools/apksigner" verify --verbose --print-certs "$apk"
+            package_id=$("$tools/aapt" dump badging "$apk" | awk -F"'" '/^package: name=/{print $2}')
+            [[ "$package_id" == "com.github.damontecres.wholphin.debug" ]]
+            unzip -Z1 "$apk" | grep -Fx "lib/$abi/libmpv.so"
+            cp "$apk" "arm-apks/Wholphin-debug-$abi.apk"
+          done
+          (cd arm-apks && sha256sum *.apk > SHA256SUMS)
+      - name: Upload installable ARM APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wholphin-strm-subtitle-arm
+          path: arm-apks
+          if-no-files-found: error

@@ -136,6 +136,7 @@ sealed interface PlaybackAction {
 @Composable
 fun PlaybackControls(
     player: Player,
+    captionsFocusRequester: FocusRequester? = null,
     controllerViewState: ControllerViewState,
     onPlaybackActionClick: (PlaybackAction) -> Unit,
     onClickPlaybackDialogType: (PlaybackDialogType) -> Unit,
@@ -229,6 +230,7 @@ fun PlaybackControls(
                 }
                 RightPlaybackButtons(
                     onControllerInteraction = onControllerInteraction,
+                    captionsFocusRequester = captionsFocusRequester,
                     onClickPlaybackDialogType = onClickPlaybackDialogType,
                     modifier = Modifier,
                 )
@@ -359,6 +361,7 @@ fun LeftPlaybackButtons(
 @Composable
 fun RightPlaybackButtons(
     onControllerInteraction: () -> Unit,
+    captionsFocusRequester: FocusRequester? = null,
     onClickPlaybackDialogType: (PlaybackDialogType) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -375,7 +378,7 @@ fun RightPlaybackButtons(
                 onClickPlaybackDialogType.invoke(PlaybackDialogType.CAPTIONS)
             },
             onControllerInteraction = onControllerInteraction,
-            modifier = Modifier,
+            modifier = captionsFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
         )
         // Audio
         PlaybackFaButton(

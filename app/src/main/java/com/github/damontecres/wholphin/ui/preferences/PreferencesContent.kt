@@ -1,6 +1,13 @@
 package com.github.damontecres.wholphin.ui.preferences
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -40,7 +47,10 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -76,7 +86,9 @@ import com.github.damontecres.wholphin.ui.indexOfFirstOrNull
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.playOnClickSound
 import com.github.damontecres.wholphin.ui.playSoundOnFocus
+import com.github.damontecres.wholphin.ui.preferences.subtitle.FontStorageAccess
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings
+import com.github.damontecres.wholphin.ui.preferences.subtitle.fontStorageAccess
 import com.github.damontecres.wholphin.ui.serverSupportedMessage
 import com.github.damontecres.wholphin.ui.setup.ReleaseNotes
 import com.github.damontecres.wholphin.ui.setup.UpdateViewModel
@@ -104,6 +116,13 @@ fun PreferencesContent(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
+    var fontAccess by remember(context) { mutableStateOf(fontStorageAccess(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { fontAccess = fontStorageAccess(context) }
+    val legacyStoragePermission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            fontAccess = fontStorageAccess(context)
+            if (!granted) Toast.makeText(context, R.string.subtitle_storage_denied, Toast.LENGTH_LONG).show()
+        }
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val firstFocusRequester = remember { FocusRequester() }
@@ -334,6 +353,70 @@ fun PreferencesContent(
                                 }
                             }
                             when (pref) {
+                                AppPreference.SubtitleStorageAccess -> {
+                                    ClickPreference(
+                                        title = stringResource(R.string.subtitle_storage_access),
+                                        summary =
+                                            stringResource(
+                                                when (fontAccess) {
+                                                    FontStorageAccess.ALL_FILES_GRANTED, FontStorageAccess.LEGACY_GRANTED -> {
+                                                        R.string.subtitle_storage_granted
+                                                    }
+
+                                                    FontStorageAccess.SCOPED -> {
+                                                        R.string.subtitle_storage_scoped
+                                                    }
+
+                                                    else -> {
+                                                        R.string.subtitle_storage_not_granted
+                                                    }
+                                                },
+                                            ),
+                                        interactionSource = interactionSource,
+                                        modifier = focusModifier,
+                                        onClick = {
+                                            when {
+                                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                                                    val options =
+                                                        listOf(
+                                                            Intent(
+                                                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                                                "package:${context.packageName}".toUri(),
+                                                            ),
+                                                            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                                                        )
+                                                    if (options.none { intent ->
+                                                            try {
+                                                                context.startActivity(intent)
+                                                                true
+                                                            } catch (_: ActivityNotFoundException) {
+                                                                false
+                                                            } catch (_: SecurityException) {
+                                                                false
+                                                            }
+                                                        }
+                                                    ) {
+                                                        Toast
+                                                            .makeText(
+                                                                context,
+                                                                R.string.subtitle_storage_settings_unavailable,
+                                                                Toast.LENGTH_LONG,
+                                                            ).show()
+                                                    }
+                                                }
+
+                                                fontAccess == FontStorageAccess.SCOPED -> {
+                                                    Toast.makeText(context, R.string.subtitle_storage_scoped, Toast.LENGTH_LONG).show()
+                                                }
+
+                                                else -> {
+                                                    legacyStoragePermission.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+
                                 AppPreference.InstalledVersion -> {
                                     ClickPreference(
                                         title = stringResource(R.string.installed_version),

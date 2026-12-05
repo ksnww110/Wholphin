@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.preferences
 
 import android.content.Context
+import android.os.Build
 import androidx.annotation.ArrayRes
 import androidx.annotation.StringRes
 import androidx.core.content.edit
@@ -528,6 +529,23 @@ sealed interface AppPreference<Pref, T> {
                 },
                 summaryOn = R.string.enabled,
                 summaryOff = R.string.disabled,
+            )
+
+        val SubtitleStorageAccess =
+            AppClickablePreference<AppPreferences>(
+                title = R.string.subtitle_storage_access,
+                summary = R.string.subtitle_storage_access_summary,
+            )
+
+        val DisableTranscodeFallback =
+            AppSwitchPreference<AppPreferences>(
+                title = R.string.disable_transcode_fallback,
+                summary = R.string.disable_transcode_fallback_summary,
+                defaultValue = false,
+                getter = { it.playbackPreferences.disableTranscodeFallback },
+                setter = { prefs, value ->
+                    prefs.updatePlaybackPreferences { disableTranscodeFallback = value }
+                },
             )
 
         val CinemaMode =
@@ -1326,6 +1344,7 @@ val advancedPreferences =
                         AppPreference.OneClickPause,
                         AppPreference.ControllerTimeout,
                         AppPreference.CinemaMode,
+                        AppPreference.DisableTranscodeFallback,
                         AppPreference.GlobalContentScale,
                         AppPreference.SkipSegments,
                         AppPreference.DpadSeekModePref,
@@ -1334,6 +1353,13 @@ val advancedPreferences =
                         AppPreference.RefreshRateSwitching,
                         AppPreference.ResolutionSwitching,
                         AppPreference.PlaybackDebugInfo,
+                    ),
+                conditionalPreferences =
+                    listOf(
+                        ConditionalPreferences(
+                            { Build.VERSION.SDK_INT <= 29 || BuildConfig.FLAVOR == "default" },
+                            listOf(AppPreference.SubtitleStorageAccess),
+                        ),
                     ),
             ),
         )

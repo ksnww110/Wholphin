@@ -98,6 +98,7 @@ fun PlaybackDialog(
     onClickPlaybackDialogType: (PlaybackDialogType) -> Unit,
     onPlaybackActionClick: (PlaybackAction) -> Unit,
     onChangeSubtitleDelay: (Duration) -> Unit,
+    onSubtitleStyle: (() -> Unit)? = null,
 ) {
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     // TODO, shouldn't this work out of the box?
@@ -113,6 +114,7 @@ fun PlaybackDialog(
                 choices = settings.subtitleStreams,
                 currentChoice = settings.subtitleIndex,
                 hasDownloadPermission = settings.hasSubtitleDownloadPermission,
+                onSubtitleStyle = onSubtitleStyle,
                 onDismissRequest = {
                     onControllerInteraction.invoke()
                     onDismissRequest.invoke()
@@ -317,6 +319,7 @@ fun SubtitleChoiceBottomDialog(
     gravity: Int,
     hasDownloadPermission: Boolean,
     currentChoice: Int? = null,
+    onSubtitleStyle: (() -> Unit)? = null,
 ) {
     val numberBefore = 2
     val initialChoice =
@@ -441,6 +444,15 @@ fun SubtitleChoiceBottomDialog(
                         interactionSource = interactionSource,
                         modifier = Modifier.focusRequester(choiceFocusRequesters[index]),
                     )
+                }
+                if (onSubtitleStyle != null) {
+                    item {
+                        ListItem(
+                            selected = false,
+                            onClick = onSubtitleStyle,
+                            headlineContent = { Text(stringResource(R.string.subtitle_advanced_style)) },
+                        )
+                    }
                 }
                 item {
                     HorizontalDivider()

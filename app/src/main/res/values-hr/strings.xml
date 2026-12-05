@@ -164,7 +164,7 @@
     <string name="video_scale">Skaliranje videa</string>
     <string name="video">Video</string>
     <string name="videos">Videozapisi</string>
-    <string name="watch_live">Gledaj uživo</string>g
+    <string name="watch_live">Gledaj uživo</string>
     <plurals name="years_old">
         <item quantity="one">%1$d godina</item>
         <item quantity="few">%1$d godine</item>

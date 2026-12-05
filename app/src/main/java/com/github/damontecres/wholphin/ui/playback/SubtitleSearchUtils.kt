@@ -5,13 +5,12 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
-import com.github.damontecres.wholphin.data.model.PlaylistItem
-import com.github.damontecres.wholphin.data.model.TrackIndex
 import com.github.damontecres.wholphin.services.getPreferredLanguage
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.onMain
 import com.github.damontecres.wholphin.ui.showToast
+import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
@@ -135,11 +134,10 @@ fun PlaybackViewModel.downloadAndSwitchSubtitles(
                         delay(1500.milliseconds)
                         val base =
                             BaseItem(api.userLibraryApi.getItem(itemId = currentPlayback.itemId).content)
-                        currentItem =
-                            when (currentItem) {
-                                is PlaylistItem.Intro -> PlaylistItem.Intro(base)
-                                is PlaylistItem.Media -> PlaylistItem.Media(base)
-                            }
+                        if (!onMain { matchesPlayback(currentPlayback) }) {
+                            cancelSubtitleSearch()
+                            return@launchIO
+                        }
                         mediaSource =
                             base.data.mediaSources?.firstOrNull { it.id?.toUUIDOrNull() == currentPlayback.sourceId }
                         if (mediaSource == null) {
@@ -172,49 +170,37 @@ fun PlaybackViewModel.downloadAndSwitchSubtitles(
                                 stream.isExternal && stream.path !in externalPaths
                             }
                         if (newStream != null) {
-                            var audioIndex = currentPlayback.audioIndex
-                            if (audioIndex != TrackIndex.UNSPECIFIED && audioIndex >= newStream.index) {
-                                // User has previously picked a specific audio track
-                                // If the new external subtitle track was added before the audio track, need to adjust the audio index as well
-                                Timber.v("New external subtitle, audioIndex=$audioIndex, adding 1")
-                                audioIndex += 1
-                                state.value.currentItemPlayback?.let { currentItemPlayback ->
-                                    if (currentItemPlayback.audioIndex != TrackIndex.UNSPECIFIED) {
-                                        Timber.d("User has a previously saved audio index that needs to be updated")
-                                        saveTrackSelection(audioIndex, MediaStreamType.AUDIO)
-                                    }
+                            val audioIndex =
+                                currentPlayback.audioIndex.let { index ->
+                                    if (index >= newStream.index) index + 1 else index
                                 }
-                            }
-                            saveTrackSelection(newStream.index, MediaStreamType.SUBTITLE)
-                            updateCurrentMedia {
-                                it.copy(
+                            val changed =
+                                this@downloadAndSwitchSubtitles.changeStreams(
+                                    item = currentPlayback.item,
                                     sourceId = mediaSource.id,
-                                    audioStreams = getAudioStreams(mediaSource),
-                                    subtitleStreams = getSubtitleStreams(mediaSource),
-                                )
-                            }
-                            updateCurrentPlayback {
-                                it?.copy(
-                                    item = currentItem.item,
-                                    mediaSourceInfo = mediaSource,
                                     audioIndex = audioIndex,
                                     subtitleIndex = newStream.index,
+                                    reason = StreamChangeReason.DOWNLOADED_SUBTITLE,
+                                    saveIndex = newStream.index,
+                                    expectedPlayback = currentPlayback,
+                                    updatedSource = mediaSource,
                                 )
+                            if (changed) {
+                                updateCurrentMedia {
+                                    it.copy(
+                                        sourceId = mediaSource.id,
+                                        audioStreams = getAudioStreams(mediaSource),
+                                        subtitleStreams = getSubtitleStreams(mediaSource),
+                                    )
+                                }
                             }
-
-                            this@downloadAndSwitchSubtitles.changeStreams(
-                                item = currentItem.item,
-                                sourceId = currentPlayback.mediaSourceInfo.id,
-                                audioIndex = audioIndex,
-                                subtitleIndex = newStream.index,
-                                positionMs = onMain { player.currentPosition },
-                                enableDirectPlay = true,
-                            )
                         }
                     }
                     subtitleSearchState.update { it.copy(status = SubtitleSearchStatus.Inactive) }
                     withContext(WholphinDispatchers.Main) {
-                        if (wasPlaying) {
+                        if (wasPlaying && state.value.currentPlayback?.itemId == currentPlayback.itemId &&
+                            state.value.loading == LoadingState.Success
+                        ) {
                             player.play()
                         }
                     }

@@ -94,6 +94,7 @@ message PlaybackPreferences {
   string external_player = 24;
   bool cinema_mode = 25;
   DpadSeekMode dpad_seek_mode = 26;
+  bool disable_transcode_fallback = 27;
 }
 
 enum DpadSeekMode {
@@ -157,6 +158,18 @@ message SubtitlePreferences{
   int32 edge_thickness = 12;
   int32 image_subtitle_opacity = 13;
   bool use_separate_hdr = 14;
+  string font_id = 15;
+  sint32 font_size_offset = 16;
+  optional bool shadow_enabled = 17;
+  optional int32 shadow_color = 18;
+  optional int32 shadow_opacity = 19;
+  sint32 shadow_distance = 20;
+  optional sint32 shadow_offset_x = 21;
+  optional sint32 shadow_offset_y = 22;
+  optional int32 shadow_radius = 23;
+  optional bool outline_enabled = 24;
+  bool override_ass_text = 25;
+  sint32 vertical_offset = 26;
 }
 
 message LiveTvPreferences {
@@ -195,6 +208,11 @@ enum DisplayToggle{
   COMMUNITY_RATING = 2;
 }
 
+message SubtitleFontRecord {
+  string id = 1;
+  string name = 2;
+}
+
 message InterfacePreferences {
   ThemeSongVolume play_theme_songs = 1;
   bool remember_selected_tab = 2;
@@ -211,6 +229,7 @@ message InterfacePreferences {
   bool show_logos = 13;
   SearchPreferences search_preferences = 14;
   repeated DisplayToggle display_toggles = 15;
+  repeated SubtitleFontRecord subtitle_fonts = 16;
 }
 
 message AdvancedPreferences {

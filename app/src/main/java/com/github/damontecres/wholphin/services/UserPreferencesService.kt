@@ -20,6 +20,11 @@ class UserPreferencesService
         private val serverRepository: ServerRepository,
         private val preferencesDataStore: DataStore<AppPreferences>,
     ) {
+        val appPreferences: Flow<AppPreferences> = preferencesDataStore.data
+
+        suspend fun updateAppPreferences(transform: (AppPreferences) -> AppPreferences): AppPreferences =
+            preferencesDataStore.updateData { transform(it) }
+
         val flow: Flow<UserPreferences> =
             preferencesDataStore.data.combine(serverRepository.currentUserFlow) { appPrefs, user ->
                 UserPreferences(appPrefs, user?.appPreferences)

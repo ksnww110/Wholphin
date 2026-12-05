@@ -50,7 +50,7 @@ object SubtitleSettings {
             summarizer = { value -> value?.toString() },
         )
 
-    private val colorList =
+    internal val colorList =
         listOf(
             Color.White,
             Color.Black,
@@ -123,7 +123,11 @@ object SubtitleSettings {
             defaultValue = EdgeStyle.EDGE_SOLID,
             getter = { it.edgeStyle },
             setter = { prefs, value ->
-                prefs.update { edgeStyle = value }
+                prefs.update {
+                    edgeStyle = value
+                    clearShadowEnabled()
+                    clearOutlineEnabled()
+                }
             },
             displayValues = R.array.subtitle_edge,
             indexToValue = { EdgeStyle.forNumber(it) },

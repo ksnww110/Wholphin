@@ -25,6 +25,7 @@ data class PlaybackState(
     val playlistIndex: Int = 0,
     val playlist: Playlist = Playlist(emptyList()),
     val maxBitrate: Long = -1L,
+    val streamNotice: StreamNotice? = null,
 ) {
     val hasNext: Boolean get() = (playlistIndex + 1) < playlist.items.size
     val hasPrevious: Boolean get() = playlistIndex > 0
@@ -37,6 +38,13 @@ data class PlaybackState(
 
     fun nextItem(): PlaylistItem? = playlist.items.getOrNull(playlistIndex + 1)
 }
+
+data class StreamNotice(
+    val request: Long,
+    val message: Int,
+)
+
+internal enum class StreamChangeReason { INITIAL, AUDIO, SUBTITLE, DOWNLOADED_SUBTITLE, BITRATE, PLAYER_ERROR }
 
 data class PlayerInstance(
     val player: Player,

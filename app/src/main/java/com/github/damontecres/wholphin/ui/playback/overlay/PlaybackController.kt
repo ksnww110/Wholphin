@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -59,6 +60,7 @@ fun PlaybackController(
     seekForward: Duration,
     onPlaybackActionClick: (PlaybackAction) -> Unit,
     onClickPlaybackDialogType: (PlaybackDialogType) -> Unit,
+    captionsFocusRequester: FocusRequester? = null,
     onSeekBarChange: (Long) -> Unit,
     currentSegment: MediaSegmentDto?,
     onChangeState: (OverlayViewState) -> Unit,
@@ -83,6 +85,7 @@ fun PlaybackController(
             seekForward = seekForward,
             onPlaybackActionClick = onPlaybackActionClick,
             onClickPlaybackDialogType = onClickPlaybackDialogType,
+            captionsFocusRequester = captionsFocusRequester,
             onSeekProgress = onSeekBarChange,
             seekBarInteractionSource = seekBarInteractionSource,
             currentSegment = currentSegment,
@@ -144,6 +147,7 @@ fun Controller(
     seekForward: Duration,
     onPlaybackActionClick: (PlaybackAction) -> Unit,
     onClickPlaybackDialogType: (PlaybackDialogType) -> Unit,
+    captionsFocusRequester: FocusRequester? = null,
     onSeekProgress: (Long) -> Unit,
     currentSegment: MediaSegmentDto?,
     modifier: Modifier = Modifier,
@@ -243,6 +247,7 @@ fun Controller(
             skipBackOnResume = skipBackOnResume,
             currentSegment = currentSegment,
             onClickPlaybackDialogType = onClickPlaybackDialogType,
+            captionsFocusRequester = captionsFocusRequester,
         )
     }
 }

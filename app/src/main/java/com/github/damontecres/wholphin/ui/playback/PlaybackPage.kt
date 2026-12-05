@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.playback
 
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -36,9 +37,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +53,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
@@ -57,9 +61,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import androidx.core.view.children
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.compose.PlayerSurface
@@ -89,9 +95,12 @@ import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackOverlay
 import com.github.damontecres.wholphin.ui.playback.overlay.SkipIndicator
 import com.github.damontecres.wholphin.ui.playback.overlay.SkipSegmentButton
 import com.github.damontecres.wholphin.ui.playback.overlay.rememberSeekBarState
+import com.github.damontecres.wholphin.ui.preferences.subtitle.PlaybackSubtitlePanel
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings.applyTo
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings.calculateEdgeSize
+import com.github.damontecres.wholphin.ui.preferences.subtitle.TextSubtitleView
 import com.github.damontecres.wholphin.ui.seasonEpisode
+import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
@@ -160,6 +169,14 @@ fun PlaybackPageContent(
 ) {
     val state by viewModel.state.collectAsState()
     val subtitleSearchState by viewModel.subtitleSearchState.collectAsState()
+    val context = LocalContext.current
+    val notice = state.streamNotice
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            showToast(context, context.getString(notice.message))
+            viewModel.consumeStreamNotice(notice)
+        }
+    }
     val player = playerInstance.player
     val playerBackend = playerInstance.backend
 
@@ -172,6 +189,29 @@ fun PlaybackPageContent(
     var showDebugInfo by remember { mutableStateOf(prefs.showDebugInfo) }
 
     var playbackDialog by remember { mutableStateOf<PlaybackDialogType?>(null) }
+    var showSubtitleStyle by remember { mutableStateOf(false) }
+    var restoreCaptionsFocus by remember { mutableStateOf(false) }
+    val captionsFocusRequester = remember { FocusRequester() }
+    val liveAppPreferences by viewModel.appPreferences.collectAsState(initial = preferences.appPreferences)
+    val interfacePreferences = liveAppPreferences.interfacePreferences
+    val hdr = state.currentMediaInfo.videoStream?.hdr == true
+    val separateHdr = interfacePreferences.subtitlesPreferences.useSeparateHdr
+    val subtitleSettings =
+        if (hdr && separateHdr) interfacePreferences.hdrSubtitlesPreferences else interfacePreferences.subtitlesPreferences
+    val fontId = subtitleSettings.fontId.takeIf { id -> interfacePreferences.subtitleFontsList.any { it.id == id } }
+    val subtitleTypeface by produceState<Typeface?>(null, fontId, state.currentPlayback?.itemId) {
+        value = null
+        value = fontId?.let { viewModel.subtitleFontLibrary.load(it) }
+    }
+    val nativeAss = playerInstance.assHandler != null
+
+    LaunchedEffect(restoreCaptionsFocus) {
+        if (restoreCaptionsFocus) {
+            withFrameNanos { }
+            captionsFocusRequester.tryRequestFocus()
+            restoreCaptionsFocus = false
+        }
+    }
 
     var contentScale by remember(playerBackend) {
         mutableStateOf(
@@ -454,9 +494,9 @@ fun PlaybackPageContent(
             }
 
             val controlsVisible =
-                remember(controllerViewState.controlsVisible, playbackDialog, subtitleSearchState) {
+                remember(controllerViewState.controlsVisible, playbackDialog, subtitleSearchState, showSubtitleStyle) {
                     controllerViewState.controlsVisible ||
-                        playbackDialog != null ||
+                        playbackDialog != null || showSubtitleStyle ||
                         subtitleSearchState.status != SubtitleSearchStatus.Inactive
                 }
             if (!controlsVisible && skipIndicatorDuration == 0L) {
@@ -475,10 +515,13 @@ fun PlaybackPageContent(
                     Modifier
                         .padding(WindowInsets.systemBars.asPaddingValues())
                         .fillMaxSize()
-                        .background(Color.Transparent),
+                        .background(Color.Transparent)
+                        .graphicsLayer { alpha = if (showSubtitleStyle) 0f else 1f }
+                        .zIndex(1f),
                 item = state.currentPlayback?.item,
                 player = player,
                 controllerViewState = controllerViewState,
+                captionsFocusRequester = captionsFocusRequester,
                 showPlay = playPauseState.showPlay,
                 previousEnabled = true,
                 nextEnabled = state.hasNext,
@@ -501,17 +544,21 @@ fun PlaybackPageContent(
                 analyticsState = state.analyticsState,
             )
 
-            var subtitleStyleAppliedForHdr by remember { mutableStateOf(state.currentMediaInfo.videoStream?.hdr == true) }
-            val subtitleSettings =
-                remember(state.currentMediaInfo) {
-                    Timber.v("subtitle choice: ${state.currentMediaInfo.videoStream?.hdr}")
-                    val useSeparate =
-                        preferences.appPreferences.interfacePreferences.subtitlesPreferences.useSeparateHdr
-                    if (useSeparate && state.currentMediaInfo.videoStream?.hdr == true) {
-                        preferences.appPreferences.interfacePreferences.hdrSubtitlesPreferences
-                    } else {
-                        preferences.appPreferences.interfacePreferences.subtitlesPreferences
-                    }
+            val selectedAss =
+                state.currentPlayback?.let { playback ->
+                    playback.tracks.any { it.selected && it.format.sampleMimeType == MimeTypes.TEXT_SSA } ||
+                        playback.mediaSourceInfo.mediaStreams.orEmpty().any {
+                            it.index == playback.subtitleIndex && it.codec?.lowercase() in listOf("ass", "ssa")
+                        }
+                } == true
+            val useTextStyle = player !is MpvPlayer && (!selectedAss || (!nativeAss && subtitleSettings.overrideAssText))
+            val legacyCues =
+                remember(state.subtitleCues, useTextStyle) {
+                    if (useTextStyle) state.subtitleCues.filter { it.bitmap != null } else state.subtitleCues
+                }
+            val textCues =
+                remember(state.subtitleCues, useTextStyle) {
+                    if (useTextStyle) state.subtitleCues.filter { it.text != null && it.bitmap == null } else emptyList()
                 }
             val subtitleImageOpacity =
                 remember(subtitleSettings) { subtitleSettings.imageSubtitleOpacity / 100f }
@@ -519,7 +566,7 @@ fun PlaybackPageContent(
             // Subtitles
             val subtitleMaxSize by animateFloatAsState(if (controllerViewState.controlsVisible) .7f else 1f)
             val isImageSubtitles =
-                remember(state.subtitleCues) { state.subtitleCues.firstOrNull()?.bitmap != null }
+                remember(legacyCues) { legacyCues.firstOrNull()?.bitmap != null }
 
             // Reset cueCount when density changes to force re-applying subtitle style
             var cueCount by remember(density) { mutableIntStateOf(0) }
@@ -532,7 +579,6 @@ fun PlaybackPageContent(
             AndroidView(
                 factory = { context ->
                     SubtitleView(context).apply {
-                        subtitleSettings.applyTo(this)
                         playerInstance.assHandler?.let { assHandler ->
                             if (prefs.overrides.assPlaybackMode == AssPlaybackMode.ASS_LIBASS) {
                                 Timber.v("Adding AssSubtitleView")
@@ -551,18 +597,15 @@ fun PlaybackPageContent(
                     }
                 },
                 update = { subtitleView ->
-                    if (subtitleStyleAppliedForHdr != state.currentMediaInfo.videoStream?.hdr) {
-                        // If the media has switched between SDR & HDR, reapply subtitle settings
-                        Timber.v("Switching SDR/HDR, reapplying subtitle style")
+                    val styleChanged = subtitleView.tag != subtitleSettings
+                    if (styleChanged) {
                         subtitleSettings.applyTo(subtitleView)
+                        subtitleView.tag = subtitleSettings
                     }
-                    subtitleView.setCues(state.subtitleCues)
-                    if (state.subtitleCues.size > cueCount) {
-                        Timber.i("Applying subtitle style to SubtitleView")
-                        // The output creates a painter for each cue, so need to apply the changes when the number of cues increases
-                        Media3SubtitleOverride(subtitleSettings.calculateEdgeSize(density))
-                            .apply(subtitleView)
-                        cueCount = state.subtitleCues.size
+                    subtitleView.setCues(legacyCues)
+                    if (styleChanged || legacyCues.size > cueCount) {
+                        Media3SubtitleOverride(subtitleSettings.calculateEdgeSize(density)).apply(subtitleView)
+                        cueCount = legacyCues.size
                     }
                     subtitleView.children.firstOrNull { it is AssSubtitleView }?.let {
                         (it as? AssSubtitleView)?.apply {
@@ -600,6 +643,13 @@ fun PlaybackPageContent(
                                 }
                         },
             )
+            if (player !is MpvPlayer) {
+                AndroidView(
+                    factory = ::TextSubtitleView,
+                    update = { it.update(if (subtitleVisible) textCues else emptyList(), subtitleSettings, subtitleTypeface) },
+                    modifier = Modifier.fillMaxSize().align(Alignment.TopCenter),
+                )
+            }
         }
 
         // Ask to skip intros, etc button
@@ -738,6 +788,23 @@ fun PlaybackPageContent(
         }
     }
 
+    if (showSubtitleStyle) {
+        PlaybackSubtitlePanel(
+            style = subtitleSettings,
+            hdr = hdr,
+            separateHdr = separateHdr,
+            fonts = interfacePreferences.subtitleFontsList,
+            library = viewModel.subtitleFontLibrary,
+            hasNativeAss = nativeAss,
+            edit = { viewModel.editSubtitleStyle(hdr, it) },
+            close = {
+                showSubtitleStyle = false
+                controllerViewState.pulseControls()
+                restoreCaptionsFocus = true
+            },
+        )
+    }
+
     playbackDialog?.let { type ->
         PlaybackDialog(
             type = type,
@@ -785,6 +852,16 @@ fun PlaybackPageContent(
             onPlaybackActionClick = onPlaybackActionClick,
             onChangeSubtitleDelay = { viewModel.updateSubtitleDelay(it) },
             enableSubtitleDelay = player is MpvPlayer,
+            onSubtitleStyle =
+                if (player is MpvPlayer) {
+                    null
+                } else {
+                    {
+                        playbackDialog = null
+                        controllerViewState.pulseControls(Long.MAX_VALUE)
+                        showSubtitleStyle = true
+                    }
+                },
             enableVideoScale = player !is MpvPlayer,
         )
     }
