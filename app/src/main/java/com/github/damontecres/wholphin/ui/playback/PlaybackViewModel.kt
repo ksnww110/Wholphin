@@ -802,7 +802,7 @@ class PlaybackViewModel
                     restoreTrackSwitch(request, notify = false)
                 }
                 val previous = state.value.currentPlayback
-                val directOnly = directPlayOnly
+                val directOnly = directPlayOnly || (!forceTranscoding && reason != StreamChangeReason.INITIAL)
                 val directPlay = directOnly || enableDirectPlay
                 val directStream = !directOnly && enableDirectStream
                 val backend = currentPlayer.value!!.backend

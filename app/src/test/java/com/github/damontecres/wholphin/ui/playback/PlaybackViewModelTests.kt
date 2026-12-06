@@ -975,7 +975,6 @@ class PlaybackViewModelTests {
                     IOException("Response code: 302"),
                     PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
                 )
-            every { (mockPlayer as Player).playerError } returns error
             viewModel.onPlayerError(error)
             testScheduler.advanceUntilIdle()
 
@@ -1042,7 +1041,8 @@ class PlaybackViewModelTests {
         runTest(testDispatcher) {
             setupPreferences { cinemaMode = false }
             capturePlayingSession()
-            serve(mediaSource)
+            val preferred = mediaSource.copy(id = "preferred-source")
+            serve(preferred)
             val alternate =
                 mediaSource.copy(
                     id = "alternate-source",
@@ -1077,14 +1077,14 @@ class PlaybackViewModelTests {
                 val request = secondArg<PlaybackInfoDto>()
                 requests += request
                 val responseSource =
-                    if (request.mediaSourceId == null) {
-                        alternate
-                    } else {
-                        mediaSource.copy(
+                    if (requests.size == 1) {
+                        preferred.copy(
                             supportsDirectPlay = false,
                             supportsDirectStream = false,
                             supportsTranscoding = false,
                         )
+                    } else {
+                        alternate
                     }
                 successResponse(PlaybackInfoResponse(mediaSources = listOf(responseSource), playSessionId = playSessionId))
             }
@@ -1092,7 +1092,7 @@ class PlaybackViewModelTests {
             val viewModel = createViewModel(Destination.Playback(movie.id, positionMs = 0))
 
             Assert.assertEquals(2, requests.size)
-            Assert.assertEquals(mediaSource.id, requests[0].mediaSourceId)
+            Assert.assertEquals(preferred.id, requests[0].mediaSourceId)
             Assert.assertNull(requests[1].mediaSourceId)
             Assert.assertNull(requests[1].audioStreamIndex)
             Assert.assertNull(requests[1].subtitleStreamIndex)
@@ -1150,7 +1150,7 @@ class PlaybackViewModelTests {
             Assert.assertEquals(request.captured.subtitleStreamIndex, restoredViewModel.state.value.currentPlayback?.subtitleIndex)
             Assert.assertTrue(playIntent)
             verify(exactly = 1) { mockPlayer.setMediaItem(any<MediaItem>(), positionMs) }
-            verify(exactly = 1) { mockPlayer.setMediaItem(any<MediaItem>(), 0L) }
+            verify(exactly = 1) { mockPlayer.setMediaItem(any<MediaItem>(), C.TIME_UNSET) }
         }
 
     @Test
