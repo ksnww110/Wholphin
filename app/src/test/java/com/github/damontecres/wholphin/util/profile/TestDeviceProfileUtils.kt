@@ -51,19 +51,21 @@ class TestDeviceProfileUtils {
             maxResolution = 0,
         )
 
-    private fun hevcMain10Level(profile: DeviceProfile): String =
-        profile.codecProfiles
-            .first {
-                it.codec == Codec.Video.HEVC &&
-                    it.applyConditions.any { condition ->
-                        condition.property == ProfileConditionValue.VIDEO_PROFILE && condition.value == "main 10"
-                    }
-            }.conditions
-            .first { it.property == ProfileConditionValue.VIDEO_LEVEL }
-            .value
+    private fun hevcMain10Level(profile: DeviceProfile): String {
+        val levelCondition =
+            profile.codecProfiles
+                .first {
+                    it.codec == Codec.Video.HEVC &&
+                        it.applyConditions.any { condition ->
+                            condition.property == ProfileConditionValue.VIDEO_PROFILE && condition.value == "main 10"
+                        }
+                }.conditions
+                .first { it.property == ProfileConditionValue.VIDEO_LEVEL }
+        return checkNotNull(levelCondition.value)
+    }
 
     @Test
-    fun `All profiles allow HEVC Main 10 level 6.1 while retaining higher detected limits`() {
+    fun `All profiles allow HEVC Main 10 level 6_1 while retaining higher detected limits`() {
         val mediaTest = mockk<MediaCodecCapabilitiesTest>(relaxed = true)
         every { mediaTest.supportsHevc() } returns true
         every { mediaTest.supportsHevcMain10() } returns true
