@@ -439,7 +439,6 @@ fun SeerrDiscoverPage(
             title = focusedItem?.title?.getString(),
             subtitle = focusedItem?.subtitle,
             overview = focusedItem?.overview,
-            overviewTwoLines = false,
             quickDetails = details,
             timeRemaining = null,
             endsAt = null,
