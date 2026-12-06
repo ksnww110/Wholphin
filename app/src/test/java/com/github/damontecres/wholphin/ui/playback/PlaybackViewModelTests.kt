@@ -15,6 +15,7 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
+import androidx.media3.exoplayer.ExoPlayer
 import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.ItemPlaybackRepository
 import com.github.damontecres.wholphin.data.ServerRepository
@@ -131,7 +132,7 @@ class PlaybackViewModelTests {
     private val mockMediaInfoApi = mockk<MediaInfoApi>()
     private val mockVideosApi = mockk<VideosApi>()
     private val mockMediaSegmentsApi = mockk<MediaSegmentsApi>()
-    private val mockPlayer = mockk<Player>(relaxed = true)
+    private val mockPlayer = mockk<ExoPlayer>(relaxed = true)
 
     fun create(
         destination: Destination,

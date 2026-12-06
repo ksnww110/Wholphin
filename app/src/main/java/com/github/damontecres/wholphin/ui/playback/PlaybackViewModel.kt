@@ -1068,7 +1068,12 @@ class PlaybackViewModel
                                 )
                             },
                         )
-                        val message = if (directOnly) R.string.direct_play_unavailable else R.string.playback_no_compatible_source
+                        val message =
+                            when {
+                                directOnly -> R.string.direct_play_unavailable
+                                reason == StreamChangeReason.INITIAL -> R.string.playback_no_media_url
+                                else -> R.string.playback_no_compatible_source
+                            }
                         streamFailure(
                             request,
                             reason,
