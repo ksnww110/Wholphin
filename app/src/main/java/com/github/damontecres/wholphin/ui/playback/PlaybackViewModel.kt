@@ -366,7 +366,7 @@ class PlaybackViewModel
                     if (!playerCreation.player.isReleased) playerCreation.player.release()
                     return@onMain false
                 }
-                this.player = playerCreation.player
+                this@PlaybackViewModel.player = playerCreation.player
                 currentPlayer.value = PlayerInstance(playerCreation.player, playerBackend, playerCreation.assHandler)
                 configurePlayer()
             }
@@ -1020,7 +1020,7 @@ class PlaybackViewModel
                                 Timber.i(
                                     "PlaybackInfo reply request=%s session=%s directPlay=%s directStream=%s " +
                                         "transcode=%s hasMediaUrl=%s chosen=%s sourceProtocol=%s container=%s bitrate=%s " +
-                                        "requiresOpening=%s sourceTranscodeReasons=%s",
+                                        "requiresOpening=%s hasTranscodeUrl=%s",
                                     request,
                                     response.playSessionId,
                                     source.supportsDirectPlay,
@@ -1032,7 +1032,7 @@ class PlaybackViewModel
                                     source.container,
                                     source.bitrate,
                                     source.requiresOpening,
-                                    source.transcodeReasons.orEmpty(),
+                                    source.transcodingUrl?.isNotBlank() == true,
                                 )
                                 if (url == null || !url.isPlayableHttpUrl() || method == null) null else Triple(source, url, method)
                             }
@@ -1064,7 +1064,7 @@ class PlaybackViewModel
                                     it.supportsDirectStream,
                                     it.supportsTranscoding,
                                     it.requiresOpening,
-                                    it.transcodeReasons.orEmpty(),
+                                    it.transcodingUrl?.isNotBlank() == true,
                                 )
                             },
                         )
