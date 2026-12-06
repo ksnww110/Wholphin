@@ -184,8 +184,7 @@ class MainActivity : AppCompatActivity() {
             Timber.d("Restoring back stack")
             var backStack = restoredBackStack
             if (!playExternalViewModel.launched.value) {
-                val lastDest = backStack.lastOrNull()
-                if (lastDest.isPlayback) {
+                if (backStack.lastOrNull().shouldDiscardOnRestore(savedInstanceState?.getBoolean(KEY_EXTERNAL_PLAYER) == true)) {
                     Timber.v("Restoring back stack without playback")
                     backStack = backStack.toMutableList().apply { removeAt(lastIndex) }
                 }
@@ -312,9 +311,9 @@ class MainActivity : AppCompatActivity() {
         viewModel.appStart(null)
         if (!playExternalViewModel.launched.value) {
             // If restarting during playback that is not external, go back a page
-            val lastDest = navigationManager.backStack.lastOrNull()
-            if (lastDest.isPlayback) {
-                Timber.v("onRestart: go back from playback")
+            val destination = navigationManager.backStack.lastOrNull()
+            if (destination.shouldDiscardOnRestore(playerBackend == PlayerBackend.EXTERNAL_PLAYER)) {
+                Timber.v("onRestart: go back from slideshow or external playback")
                 navigationManager.goBack()
             }
         }
@@ -579,8 +578,10 @@ class MainActivityViewModel
         }
     }
 
-private val Destination?.isPlayback: Boolean
-    get() =
-        this is Destination.Playback ||
-            this is Destination.PlaybackList ||
-            this is Destination.Slideshow
+private fun Destination?.shouldDiscardOnRestore(externalPlayerDefault: Boolean): Boolean =
+    when (this) {
+        is Destination.Playback -> backend?.let { it == PlayerBackend.EXTERNAL_PLAYER } ?: externalPlayerDefault
+        is Destination.PlaybackList -> externalPlayerDefault
+        is Destination.Slideshow -> true
+        else -> false
+    }

@@ -2,6 +2,8 @@ package com.github.damontecres.wholphin.ui.playback
 
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
+import androidx.lifecycle.SavedStateHandle
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -87,6 +89,7 @@ import org.jellyfin.sdk.model.api.MediaSourceInfo
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PlaybackInfoDto
 import org.jellyfin.sdk.model.api.PlaybackInfoResponse
+import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
 import org.jellyfin.sdk.model.extensions.inWholeTicks
 import org.jellyfin.sdk.model.extensions.ticks
@@ -130,7 +133,10 @@ class PlaybackViewModelTests {
     private val mockMediaSegmentsApi = mockk<MediaSegmentsApi>()
     private val mockPlayer = mockk<Player>(relaxed = true)
 
-    fun create(destination: Destination): PlaybackViewModel =
+    fun create(
+        destination: Destination,
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    ): PlaybackViewModel =
         PlaybackViewModel(
             context = mockContext,
             api = mockApi,
@@ -149,6 +155,7 @@ class PlaybackViewModelTests {
             imageUrlService = mockImageUrlService,
             screensaverService = mockScreensaverService,
             musicService = mockMusicService,
+            savedStateHandle = savedStateHandle,
             destination = destination,
         )
 
@@ -297,10 +304,14 @@ class PlaybackViewModelTests {
      * Throws an exception if the job throws one
      */
     @OptIn(InternalCoroutinesApi::class)
-    private suspend fun TestScope.createViewModel(destination: Destination): PlaybackViewModel {
-        val viewModel = create(destination)
+    private suspend fun TestScope.createViewModel(
+        destination: Destination,
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    ): PlaybackViewModel {
+        val viewModel = create(destination, savedStateHandle)
         testScheduler.advanceUntilIdle()
         viewModel.initJob.join()
+        viewModel.setPlaybackInForeground(true)
         viewModel.initJob
             .getCancellationException()
             .cause
@@ -994,6 +1005,177 @@ class PlaybackViewModelTests {
             Assert.assertTrue(viewModel.state.value.loading is LoadingState.Error)
             verify(exactly = 0) { mockPlayer.setMediaItem(any<MediaItem>(), any<Long>()) }
             verify(exactly = 0) { mockPlayer.prepare() }
+        }
+
+    @Test
+    fun `enabled fallback tries direct playback and accepts the server transcode offer`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            capturePlayingSession()
+            val fallbackUrl = "http://localhost:8096/Videos/id/master.m3u8"
+            val transcodable =
+                mediaSource.copy(
+                    supportsDirectPlay = false,
+                    supportsDirectStream = false,
+                    supportsTranscoding = true,
+                    transcodingUrl = "/Videos/id/master.m3u8",
+                )
+            serve(transcodable)
+            every { mockApi.createUrl("/Videos/id/master.m3u8") } returns fallbackUrl
+            val request = slot<PlaybackInfoDto>()
+            coEvery { mockMediaInfoApi.getPostedPlaybackInfo(movie.id, capture(request)) } returns
+                successResponse(PlaybackInfoResponse(mediaSources = listOf(transcodable), playSessionId = playSessionId))
+
+            val viewModel = createViewModel(Destination.Playback(movie.id, positionMs = 0))
+
+            Assert.assertEquals(true, request.captured.enableDirectPlay)
+            Assert.assertEquals(true, request.captured.enableDirectStream)
+            Assert.assertEquals(true, request.captured.enableTranscoding)
+            Assert.assertEquals(PlayMethod.TRANSCODE, viewModel.state.value.currentPlayback?.playMethod)
+            Assert.assertEquals(fallbackUrl, activeItem?.localConfiguration?.uri.toString())
+            Assert.assertEquals(LoadingState.Success, viewModel.state.value.loading)
+        }
+
+    @Test
+    fun `unusable preferred source retries with server selected source and tracks`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            capturePlayingSession()
+            serve(mediaSource)
+            val alternate =
+                mediaSource.copy(
+                    id = "alternate-source",
+                    supportsDirectPlay = true,
+                    supportsDirectStream = false,
+                    supportsTranscoding = false,
+                )
+            coEvery { mockStreamChoiceService.chooseAudioStream(alternate, any(), any(), any(), any()) } returns
+                StreamChoiceResult(
+                    alternate.mediaStreams!!.first { it.type == MediaStreamType.AUDIO },
+                    StreamChoiceReason.Unknown,
+                )
+            coEvery {
+                mockStreamChoiceService.chooseSubtitleStream(any(), alternate, any(), any(), any(), any())
+            } returns
+                StreamChoiceResult(
+                    alternate.mediaStreams!!.first { it.type == MediaStreamType.SUBTITLE },
+                    StreamChoiceReason.Unknown,
+                )
+            every {
+                mockVideosApi.getVideoStreamUrl(
+                    itemId = movie.id,
+                    mediaSourceId = alternate.id,
+                    liveStreamId = alternate.liveStreamId,
+                    static = true,
+                    tag = alternate.eTag,
+                    playSessionId = any(),
+                )
+            } returns videoStreamUrl
+            val requests = mutableListOf<PlaybackInfoDto>()
+            coEvery { mockMediaInfoApi.getPostedPlaybackInfo(movie.id, any()) } coAnswers {
+                val request = secondArg<PlaybackInfoDto>()
+                requests += request
+                val responseSource =
+                    if (request.mediaSourceId == null) {
+                        alternate
+                    } else {
+                        mediaSource.copy(
+                            supportsDirectPlay = false,
+                            supportsDirectStream = false,
+                            supportsTranscoding = false,
+                        )
+                    }
+                successResponse(PlaybackInfoResponse(mediaSources = listOf(responseSource), playSessionId = playSessionId))
+            }
+
+            val viewModel = createViewModel(Destination.Playback(movie.id, positionMs = 0))
+
+            Assert.assertEquals(2, requests.size)
+            Assert.assertEquals(mediaSource.id, requests[0].mediaSourceId)
+            Assert.assertNull(requests[1].mediaSourceId)
+            Assert.assertNull(requests[1].audioStreamIndex)
+            Assert.assertNull(requests[1].subtitleStreamIndex)
+            Assert.assertEquals(alternate.id, viewModel.state.value.currentPlayback?.mediaSourceInfo?.id)
+            Assert.assertEquals(
+                alternate.mediaStreams!!.first { it.type == MediaStreamType.AUDIO }.index,
+                viewModel.state.value.currentPlayback?.audioIndex,
+            )
+            Assert.assertEquals(
+                alternate.mediaStreams!!.first { it.type == MediaStreamType.SUBTITLE }.index,
+                viewModel.state.value.currentPlayback?.subtitleIndex,
+            )
+            Assert.assertEquals(videoStreamUrl, activeItem?.localConfiguration?.uri.toString())
+            Assert.assertEquals(LoadingState.Success, viewModel.state.value.loading)
+        }
+
+    @Test
+    fun `background pause checkpoints playback position and track choices for recreation`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            capturePlayingSession()
+            val source = mediaSource.copy(id = "checkpoint-source")
+            serve(source)
+            val itemWithSource = movie.copy(mediaSources = listOf(source))
+            coEvery { mockUserLibraryApi.getItem(movie.id) } returns successResponse(itemWithSource)
+            var positionMs = 98_765L
+            var playIntent = false
+            every { mockPlayer.currentPosition } answers { positionMs }
+            every { mockPlayer.playWhenReady } answers { playIntent }
+            every { mockPlayer.play() } answers { playIntent = true }
+            every { mockPlayer.pause() } answers { playIntent = false }
+            val savedState = SavedStateHandle()
+
+            val firstViewModel = createViewModel(Destination.Playback(movie.id, positionMs = 0), savedState)
+            firstViewModel.setPlaybackInForeground(false)
+
+            val checkpoint = savedState.get<Bundle>("playbackCheckpoint")
+            Assert.assertNotNull(checkpoint)
+            Assert.assertEquals(movie.id.toString(), checkpoint?.getString("itemId"))
+            Assert.assertEquals(source.id, checkpoint?.getString("sourceId"))
+            Assert.assertEquals(positionMs, checkpoint?.getLong("positionMs"))
+            Assert.assertEquals(true, checkpoint?.getBoolean("playWhenReady"))
+            Assert.assertFalse(playIntent)
+
+            val recreatedState = SavedStateHandle(mapOf("playbackCheckpoint" to Bundle(checkNotNull(checkpoint))))
+            val request = slot<PlaybackInfoDto>()
+            coEvery { mockMediaInfoApi.getPostedPlaybackInfo(movie.id, capture(request)) } returns
+                successResponse(PlaybackInfoResponse(mediaSources = listOf(source), playSessionId = "restored-session"))
+            val restoredViewModel = createViewModel(Destination.Playback(movie.id, positionMs = 0), recreatedState)
+
+            Assert.assertEquals(source.id, request.captured.mediaSourceId)
+            Assert.assertEquals(source.id, restoredViewModel.state.value.currentPlayback?.mediaSourceInfo?.id)
+            Assert.assertEquals("restored-session", restoredViewModel.state.value.currentPlayback?.playSessionId)
+            Assert.assertEquals(request.captured.audioStreamIndex, restoredViewModel.state.value.currentPlayback?.audioIndex)
+            Assert.assertEquals(request.captured.subtitleStreamIndex, restoredViewModel.state.value.currentPlayback?.subtitleIndex)
+            Assert.assertTrue(playIntent)
+            verify(exactly = 1) { mockPlayer.setMediaItem(any<MediaItem>(), positionMs) }
+            verify(exactly = 1) { mockPlayer.setMediaItem(any<MediaItem>(), 0L) }
+        }
+
+    @Test
+    fun `background recreation keeps a user paused session paused`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            capturePlayingSession()
+            serve(mediaSource)
+            val savedState = SavedStateHandle()
+            var playIntent = false
+            every { mockPlayer.playWhenReady } answers { playIntent }
+            every { mockPlayer.play() } answers { playIntent = true }
+            every { mockPlayer.pause() } answers { playIntent = false }
+
+            val firstViewModel = createViewModel(Destination.Playback(movie.id, positionMs = 0), savedState)
+            playIntent = false
+            firstViewModel.setPlaybackInForeground(false)
+            val checkpoint = savedState.get<Bundle>("playbackCheckpoint")
+            Assert.assertNotNull(checkpoint)
+            Assert.assertFalse(checkNotNull(checkpoint).getBoolean("playWhenReady"))
+
+            val restoredState = SavedStateHandle(mapOf("playbackCheckpoint" to Bundle(checkNotNull(checkpoint))))
+            createViewModel(Destination.Playback(movie.id, positionMs = 0), restoredState)
+
+            Assert.assertFalse(playIntent)
+            verify(exactly = 1) { mockPlayer.play() }
         }
 
     @Test

@@ -734,6 +734,7 @@
     <string name="direct_play_unavailable">Jellyfin 未提供可用的直接播放來源。已停用自動轉碼。</string>
     <string name="direct_play_tracks_unavailable">直接播放無法使用選取的音訊或字幕軌道。</string>
     <string name="playback_no_media_url">Jellyfin 未提供可用的播放網址。</string>
+    <string name="playback_no_compatible_source">Jellyfin 未傳回可播放的媒體來源。請檢查影片版本、伺服器播放權限和位元率限制。</string>
     <string name="playback_failed">播放時發生錯誤</string>
     <string name="subtitle_advanced_style">字幕樣式</string>
     <string name="subtitle_style_sdr">字幕樣式（SDR）</string>

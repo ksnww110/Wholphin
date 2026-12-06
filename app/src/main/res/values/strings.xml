@@ -991,6 +991,7 @@
     <string name="direct_play_unavailable">Jellyfin did not provide a Direct Play source. Automatic transcoding is disabled.</string>
     <string name="direct_play_tracks_unavailable">The selected audio or subtitle track could not be used with Direct Play.</string>
     <string name="playback_no_media_url">Jellyfin did not provide a usable playback URL.</string>
+    <string name="playback_no_compatible_source">Jellyfin returned no playable source. Check the media version, server playback permissions, and bitrate limits.</string>
     <string name="playback_failed">Error during playback</string>
     <string name="subtitle_advanced_style">Subtitle appearance</string>
     <string name="subtitle_style_sdr">Subtitle appearance (SDR)</string>

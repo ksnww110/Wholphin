@@ -4,11 +4,13 @@ import android.content.Context
 import android.media.MediaCodecList
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.unit.Density
 import androidx.core.net.toUri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
@@ -38,6 +40,7 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.Chapter
 import com.github.damontecres.wholphin.data.model.Playlist
 import com.github.damontecres.wholphin.data.model.PlaylistItem
+import com.github.damontecres.wholphin.data.model.SeriesTrackChoice
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoiceType
 import com.github.damontecres.wholphin.data.model.TrackIndex
 import com.github.damontecres.wholphin.mpv.MPVLib
@@ -60,6 +63,7 @@ import com.github.damontecres.wholphin.services.RefreshRateService
 import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.UserPreferencesService
+import com.github.damontecres.wholphin.services.isReleased
 import com.github.damontecres.wholphin.ui.formatBitrate
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.launchDefault
@@ -127,6 +131,7 @@ import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackInfoDto
+import org.jellyfin.sdk.model.api.PlaybackInfoResponse
 import org.jellyfin.sdk.model.api.PlaystateCommand
 import org.jellyfin.sdk.model.api.PlaystateMessage
 import org.jellyfin.sdk.model.api.PlaystateRequest
@@ -172,6 +177,7 @@ class PlaybackViewModel
         private val imageUrlService: ImageUrlService,
         private val screensaverService: ScreensaverService,
         private val musicService: MusicService,
+        private val savedStateHandle: SavedStateHandle,
         @Assisted private val destination: Destination,
     ) : ViewModel(),
         Player.Listener,
@@ -205,7 +211,22 @@ class PlaybackViewModel
         internal lateinit var currentItem: PlaylistItem
         internal var forceTranscoding: Boolean = false
         private val directPlayOnly: Boolean
-            get() = !forceTranscoding
+            get() = !forceTranscoding && preferences.appPreferences.playbackPreferences.disableTranscodeFallback
+
+        private var inForeground = false
+        private var resumeOnForeground = false
+        private var closed = false
+
+        private data class PlaybackCheckpoint(
+            val itemId: UUID,
+            val sourceId: String?,
+            val positionMs: Long,
+            val audioIndex: Int,
+            val subtitleIndex: Int,
+            val playWhenReady: Boolean,
+        )
+
+        private val playbackCheckpointKey = "playbackCheckpoint"
 
         // Mutated on the application thread. Request revisions also cover in-place changes.
         private var streamRequest = 0L
@@ -269,21 +290,22 @@ class PlaybackViewModel
         val initJob: Job
 
         init {
-            initJob =
-                viewModelScope.launchIO {
-                    addCloseable {
-                        screensaverService.keepScreenOn(false)
-                        disconnectPlayer()
-                    }
-                    init()
-                }
+            val checkpoint = readPlaybackCheckpoint()
+            initJob = viewModelScope.launchIO { init(checkpoint) }
+        }
+
+        override fun onCleared() {
+            release()
+            super.onCleared()
         }
 
         private fun disconnectPlayer() {
-            if (this@PlaybackViewModel::player.isInitialized) {
-                player.removeListener(this@PlaybackViewModel)
-                (player as? ExoPlayer)?.removeAnalyticsListener(this@PlaybackViewModel)
-
+            val activePlayer = currentPlayer.value?.player
+            if (activePlayer != null) {
+                if (!activePlayer.isReleased) {
+                    activePlayer.removeListener(this@PlaybackViewModel)
+                    (activePlayer as? ExoPlayer)?.removeAnalyticsListener(this@PlaybackViewModel)
+                }
                 stopReportingPlayback()
                 clearTrackListener()
                 clearPendingTrackSwitch()
@@ -293,16 +315,24 @@ class PlaybackViewModel
                 mpvSubtitleTrackId = null
                 installedStreamRequest = 0L
                 installedPlaySession = null
-                player.release()
+                currentPlayer.value?.assHandler?.release()
                 mediaSession?.release()
+                mediaSession = null
+                if (!activePlayer.isReleased) activePlayer.release()
+                currentPlayer.value = null
             }
             jobs.forEach { it.cancel() }
+            jobs.clear()
+            subscribeJob?.cancel()
+            subscribeJob = null
         }
 
         private suspend fun createPlayer(
+            request: Long,
             isHdr: Boolean,
             is4k: Boolean,
-        ) {
+        ): Boolean = onMain {
+            if (closed || request != streamRequest) return@onMain false
             val softwareDecoding =
                 !preferences.appPreferences.playbackPreferences.mpvOptions.enableHardwareDecoding
             val requestBackend =
@@ -324,21 +354,23 @@ class PlaybackViewModel
             Timber.d("Selected backend: %s", playerBackend)
             if (currentPlayer.value?.backend != playerBackend) {
                 Timber.i("Switching player backend to %s", playerBackend)
-                withContext(WholphinDispatchers.Main) {
-                    disconnectPlayer()
-                }
+                disconnectPlayer()
 
                 val playerCreation =
                     playerFactory.createVideoPlayer(
                         playerBackend,
                         preferences.appPreferences,
                     )
-                this.player = playerCreation.player
-                currentPlayer.update {
-                    PlayerInstance(playerCreation.player, playerBackend, playerCreation.assHandler)
+                if (closed || request != streamRequest) {
+                    playerCreation.assHandler?.release()
+                    if (!playerCreation.player.isReleased) playerCreation.player.release()
+                    return@onMain false
                 }
+                this.player = playerCreation.player
+                currentPlayer.value = PlayerInstance(playerCreation.player, playerBackend, playerCreation.assHandler)
                 configurePlayer()
             }
+            true
         }
 
         private fun configurePlayer() {
@@ -357,7 +389,7 @@ class PlaybackViewModel
         /**
          * Initialize from the UI to start playback
          */
-        private suspend fun init() {
+        private suspend fun init(checkpoint: PlaybackCheckpoint?) {
             musicService.stop()
             this.preferences = userPreferencesService.getCurrent()
             val maxBitrate =
@@ -447,11 +479,28 @@ class PlaybackViewModel
                     }
                 }
 
+            val resumedItem =
+                checkpoint?.let { saved ->
+                    if (saved.itemId == playlistItem.id) {
+                        playlistItem
+                    } else {
+                        state.value.playlist.items.firstOrNull { it.id == saved.itemId }
+                            ?: runCatching { api.userLibraryApi.getItem(saved.itemId).content }
+                                .getOrElse { failure ->
+                                    if (failure is CancellationException) throw failure
+                                    Timber.w("Could not restore previous playback item: %s", failure.javaClass.simpleName)
+                                    null
+                                }?.takeIf { it.type.playable }?.let { PlaylistItem.Media(BaseItem(it, false)) }
+                    }
+                }
+            val restoredIndex = state.value.playlist.items.indexOfFirst { it.id == resumedItem?.id }
+            if (restoredIndex >= 0) _state.update { it.copy(playlistIndex = restoredIndex) }
+
             viewModelScope.launch(ExceptionHandler()) { controllerViewState.observe() }
 
             val intros =
                 // If not resuming playback & cinema mode is enabled, get potential intros
-                if (positionMs == 0L && preferences.appPreferences.playbackPreferences.cinemaMode) {
+                if (resumedItem == null && positionMs == 0L && preferences.appPreferences.playbackPreferences.cinemaMode) {
                     api.userLibraryApi
                         .getIntros(
                             itemId = playlistItem.id,
@@ -471,16 +520,18 @@ class PlaybackViewModel
                     }
                     intros.first()
                 } else {
-                    playlistItem
+                    resumedItem ?: playlistItem
                 }
 
+            val resume = checkpoint.takeIf { resumedItem != null }
             val played =
                 play(
                     firstItem,
-                    positionMs,
+                    resume?.positionMs ?: positionMs,
                     forceTranscoding,
+                    resume,
                 )
-            if (!played) {
+            if (!played && checkpoint == null) {
                 playNextUp()
             }
 
@@ -488,9 +539,9 @@ class PlaybackViewModel
                 val result = playlistCreator.createFrom(queriedItem)
                 if (result is PlaylistCreationResult.Success && result.playlist.items.isNotEmpty()) {
                     _state.update {
-                        it.copy(
-                            playlist = Playlist(it.playlist.items + result.playlist.items),
-                        )
+                        val items = it.playlist.items + result.playlist.items
+                        val index = items.indexOfFirst { entry -> entry.id == resumedItem?.id }
+                        it.copy(playlist = Playlist(items), playlistIndex = index.takeIf { value -> value >= 0 } ?: it.playlistIndex)
                     }
                 }
             }
@@ -514,6 +565,7 @@ class PlaybackViewModel
             playlistItem: PlaylistItem,
             positionMs: Long,
             forceTranscoding: Boolean = this.forceTranscoding,
+            checkpoint: PlaybackCheckpoint? = null,
         ): Boolean =
             withContext(WholphinDispatchers.IO) {
                 val item =
@@ -543,11 +595,12 @@ class PlaybackViewModel
                 }
                 val request =
                     onMain {
+                        if (closed) return@onMain null
                         startingMedia = true
                         clearPendingTrackSwitch()
                         clearTrackListener()
                         ++streamRequest
-                    }
+                    } ?: return@withContext false
                 this@PlaybackViewModel.currentItem = playlistItem
                 this@PlaybackViewModel.itemId = item.id
 
@@ -566,9 +619,12 @@ class PlaybackViewModel
                             }
                         }
                     }
+                val restoredSource = checkpoint?.sourceId?.let { savedSourceId ->
+                    base.mediaSources?.firstOrNull { it.id == savedSourceId }
+                }
                 val mediaSource =
                     if (!isLiveTv) {
-                        streamChoiceService.chooseSource(base, itemPlayback)
+                        restoredSource ?: streamChoiceService.chooseSource(base, itemPlayback)
                     } else {
                         null
                     }
@@ -608,7 +664,7 @@ class PlaybackViewModel
                         }
 
                 // Create the correct player for the media
-                createPlayer(videoStream?.hdr == true, videoStream?.is4k == true)
+                if (!createPlayer(request, videoStream?.hdr == true, videoStream?.is4k == true)) return@withContext false
 
                 val subtitleStreams = mediaSource?.let { getSubtitleStreams(mediaSource) }.orEmpty()
                 val audioStreams = mediaSource?.let { getAudioStreams(mediaSource) }.orEmpty()
@@ -623,10 +679,13 @@ class PlaybackViewModel
                                 prefs = preferences,
                             )
                     }
-                val audioIndex = audioResult?.stream?.index
+                val audioIndex =
+                    checkpoint?.audioIndex?.takeIf { restoredSource != null && it >= 0 }
+                        ?: audioResult?.stream?.index
 
                 val subtitleIndex =
-                    mediaSource?.let {
+                    checkpoint?.subtitleIndex?.takeIf { restoredSource != null && it != TrackIndex.UNSPECIFIED }
+                        ?: mediaSource?.let {
                         streamChoiceService
                             .chooseSubtitleStream(
                                 item = base,
@@ -666,8 +725,8 @@ class PlaybackViewModel
                 }
 
                 val chapters = Chapter.fromDto(base)
-                onMain {
-                    if (request != streamRequest) return@onMain
+                val played = onMain {
+                    if (closed || request != streamRequest) return@onMain false
                     _state.update {
                         it.copy(
                             currentItemPlayback = itemPlayback,
@@ -689,14 +748,21 @@ class PlaybackViewModel
                         item = item,
                         audioIndex = audioIndex,
                         subtitleIndex = subtitleIndex,
-                        positionMs = if (positionMs > 0) positionMs else C.TIME_UNSET,
+                        positionMs = positionMs.takeIf { checkpoint != null || it > 0 } ?: C.TIME_UNSET,
                         sourceId = mediaSource?.id,
                         enableDirectPlay = !forceTranscoding,
                         enableDirectStream = !forceTranscoding,
+                        startPlaying = checkpoint?.playWhenReady ?: true,
+                        allowAlternateSource =
+                            checkpoint == null && itemPlayback?.sourceId == null && mediaSource?.id != null && !forceTranscoding,
+                        audioTrackChoices = audioStc,
+                        subtitleTrackChoices = subtitleStc,
                     )
                 }
-                if (onMain { request == streamRequest && state.value.loading == LoadingState.Success }) listenForSegments(item.id)
-                return@withContext true
+                if (played && onMain { request == streamRequest && state.value.loading == LoadingState.Success }) {
+                    listenForSegments(item.id)
+                }
+                return@withContext played || onMain { request == streamRequest && state.value.loading is LoadingState.Error }
             }
 
         internal suspend fun changeStreams(
@@ -713,8 +779,13 @@ class PlaybackViewModel
             saveIndex: Int? = null,
             expectedPlayback: CurrentPlayback? = null,
             updatedSource: MediaSourceInfo? = null,
+            startPlaying: Boolean = true,
+            allowAlternateSource: Boolean = false,
+            audioTrackChoices: List<SeriesTrackChoice>? = null,
+            subtitleTrackChoices: List<SeriesTrackChoice>? = null,
         ): Boolean =
             onMain {
+                if (closed) return@onMain false
                 val current = state.value.currentPlayback
                 if (expectedPlayback != null && !matchesPlayback(expectedPlayback)) return@onMain false
                 if (reason != StreamChangeReason.INITIAL && (startingMedia || current?.itemId != item.id)) return@onMain false
@@ -850,7 +921,7 @@ class PlaybackViewModel
                     !directOnly,
                 )
                 try {
-                    val response =
+                    suspend fun requestPlaybackInfo(alternate: Boolean) =
                         withContext(WholphinDispatchers.IO) {
                             val info by api.mediaInfoApi.getPostedPlaybackInfo(
                                 itemId,
@@ -866,9 +937,9 @@ class PlaybackViewModel
                                             mpvDeviceProfile
                                         },
                                     maxAudioChannels = null,
-                                    audioStreamIndex = audioIndex.takeUnless { directOnly },
-                                    subtitleStreamIndex = selectedSubtitle,
-                                    mediaSourceId = sourceId,
+                                    audioStreamIndex = audioIndex.takeUnless { directOnly || alternate },
+                                    subtitleStreamIndex = selectedSubtitle.takeUnless { alternate },
+                                    mediaSourceId = sourceId.takeUnless { alternate },
                                     alwaysBurnInSubtitleWhenTranscoding = false,
                                     maxStreamingBitrate = maxBitrate.toInt(),
                                     enableDirectPlay = directPlay,
@@ -882,17 +953,11 @@ class PlaybackViewModel
                             )
                             info
                         }
-                    if (request != streamRequest) {
-                        Timber.d("Ignoring superseded PlaybackInfo response request=%s current=%s", request, streamRequest)
-                        return@onMain false
-                    }
-                    val failureMessage =
-                        if (directOnly && preferences.appPreferences.playbackPreferences.disableTranscodeFallback) {
-                            R.string.direct_play_unavailable
-                        } else {
-                            R.string.playback_no_media_url
-                        }
-                    if (response.errorCode != null) {
+                    var alternate = false
+                    var response = requestPlaybackInfo(alternate)
+                    if (request != streamRequest) return@onMain false
+                    val failureMessage = if (directOnly) R.string.direct_play_unavailable else R.string.playback_no_media_url
+                    if (response.errorCode != null && !allowAlternateSource) {
                         streamFailure(
                             request,
                             reason,
@@ -904,66 +969,114 @@ class PlaybackViewModel
                         return@onMain false
                     }
 
-                    val offer =
-                        response.mediaSources.asSequence().filter { sourceId == null || it.id == sourceId }.firstNotNullOfOrNull { source ->
-                            val method =
-                                when {
-                                    directPlay && source.supportsDirectPlay && (!directOnly || !source.requiresOpening) -> {
-                                        PlayMethod.DIRECT_PLAY
-                                    }
+                    fun findOffer() =
+                        response.mediaSources.asSequence()
+                            .filter { alternate || sourceId == null || it.id == sourceId }
+                            .sortedBy { if (it.id == sourceId) 0 else 1 }
+                            .firstNotNullOfOrNull { source ->
+                                val method =
+                                    when {
+                                        directPlay && source.supportsDirectPlay && (!directOnly || !source.requiresOpening) -> {
+                                            PlayMethod.DIRECT_PLAY
+                                        }
 
-                                    directStream && source.supportsDirectStream -> {
-                                        PlayMethod.DIRECT_STREAM
-                                    }
+                                        directStream && source.supportsDirectStream -> {
+                                            PlayMethod.DIRECT_STREAM
+                                        }
 
-                                    !directOnly && source.supportsTranscoding -> {
-                                        PlayMethod.TRANSCODE
-                                    }
+                                        !directOnly && source.supportsTranscoding -> {
+                                            PlayMethod.TRANSCODE
+                                        }
 
-                                    else -> {
-                                        null
-                                    }
-                                }
-                            val url =
-                                when (method) {
-                                    PlayMethod.DIRECT_PLAY -> {
-                                        if (source.isRemote && source.path?.isPlayableHttpUrl() == true) {
-                                            source.path
-                                        } else {
-                                            api.videosApi.getVideoStreamUrl(
-                                                itemId = itemId,
-                                                mediaSourceId = source.id,
-                                                liveStreamId = source.liveStreamId,
-                                                static = true,
-                                                tag = source.eTag,
-                                                playSessionId = response.playSessionId,
-                                            )
+                                        else -> {
+                                            null
                                         }
                                     }
+                                val url =
+                                    when (method) {
+                                        PlayMethod.DIRECT_PLAY -> {
+                                            if (source.isRemote && source.path?.isPlayableHttpUrl() == true) {
+                                                source.path
+                                            } else {
+                                                api.videosApi.getVideoStreamUrl(
+                                                    itemId = itemId,
+                                                    mediaSourceId = source.id,
+                                                    liveStreamId = source.liveStreamId,
+                                                    static = true,
+                                                    tag = source.eTag,
+                                                    playSessionId = response.playSessionId,
+                                                )
+                                            }
+                                        }
 
-                                    PlayMethod.DIRECT_STREAM, PlayMethod.TRANSCODE -> {
-                                        source.transcodingUrl?.takeIf { it.isNotBlank() }?.let(api::createUrl)
-                                    }
+                                        PlayMethod.DIRECT_STREAM, PlayMethod.TRANSCODE -> {
+                                            source.transcodingUrl?.takeIf { it.isNotBlank() }?.let(api::createUrl)
+                                        }
 
-                                    null -> {
-                                        null
+                                        null -> {
+                                            null
+                                        }
                                     }
-                                }
-                            Timber.i(
-                                "PlaybackInfo reply request=%s session=%s directPlay=%s directStream=%s " +
-                                    "transcode=%s hasMediaUrl=%s chosen=%s",
-                                request,
-                                response.playSessionId,
-                                source.supportsDirectPlay,
-                                source.supportsDirectStream,
-                                source.supportsTranscoding,
-                                url?.isPlayableHttpUrl() == true,
-                                method,
-                            )
-                            if (url == null || !url.isPlayableHttpUrl() || method == null) null else Triple(source, url, method)
-                        }
+                                Timber.i(
+                                    "PlaybackInfo reply request=%s session=%s directPlay=%s directStream=%s " +
+                                        "transcode=%s hasMediaUrl=%s chosen=%s sourceProtocol=%s container=%s bitrate=%s " +
+                                        "requiresOpening=%s sourceTranscodeReasons=%s",
+                                    request,
+                                    response.playSessionId,
+                                    source.supportsDirectPlay,
+                                    source.supportsDirectStream,
+                                    source.supportsTranscoding,
+                                    url?.isPlayableHttpUrl() == true,
+                                    method,
+                                    source.protocol,
+                                    source.container,
+                                    source.bitrate,
+                                    source.requiresOpening,
+                                    source.transcodeReasons.orEmpty(),
+                                )
+                                if (url == null || !url.isPlayableHttpUrl() || method == null) null else Triple(source, url, method)
+                            }
+                    var offer = findOffer()
+                    if (offer == null && allowAlternateSource) {
+                        Timber.i("Retrying PlaybackInfo without a source or track indices request=%s", request)
+                        alternate = true
+                        response = requestPlaybackInfo(alternate)
+                        if (request != streamRequest) return@onMain false
+                        offer = findOffer()
+                    }
                     if (offer == null) {
-                        streamFailure(request, reason, activePlayer, failureMessage, "no usable PlaybackInfo source")
+                        Timber.w(
+                            "No usable PlaybackInfo source request=%s item=%s requestedSource=%s alternateSource=%s " +
+                                "strictDirectPlay=%s responseError=%s sources=%s",
+                            request,
+                            itemId,
+                            sourceId,
+                            alternate,
+                            directOnly,
+                            response.errorCode?.serialName,
+                            response.mediaSources.map {
+                                listOf(
+                                    it.id,
+                                    it.protocol,
+                                    it.container,
+                                    it.bitrate,
+                                    it.supportsDirectPlay,
+                                    it.supportsDirectStream,
+                                    it.supportsTranscoding,
+                                    it.requiresOpening,
+                                    it.transcodeReasons.orEmpty(),
+                                )
+                            },
+                        )
+                        val message = if (directOnly) R.string.direct_play_unavailable else R.string.playback_no_compatible_source
+                        streamFailure(
+                            request,
+                            reason,
+                            activePlayer,
+                            message,
+                            "no usable PlaybackInfo source",
+                            detail = response.errorCode?.serialName ?: context.getString(message),
+                        )
                         return@onMain false
                     }
                     val (offeredSource, mediaUrl, transcodeType) = offer
@@ -976,11 +1089,50 @@ class PlaybackViewModel
                                 }
                         }
                     val source = offeredSource.copy(mediaStreams = offeredSource.mediaStreams.orEmpty() + supplemental)
+                    if (request != streamRequest) return@onMain false
+                    val alternateAudio =
+                        if (alternate && transcodeType == PlayMethod.DIRECT_PLAY) {
+                            streamChoiceService.chooseAudioStream(source, item.data, null, audioTrackChoices, preferences)
+                        } else {
+                            null
+                        }
+                    val playbackAudioIndex =
+                        if (transcodeType != PlayMethod.DIRECT_PLAY) {
+                            source.defaultAudioStreamIndex ?: audioIndex.takeUnless { alternate }
+                        } else if (alternate) {
+                            alternateAudio?.stream?.index ?: source.defaultAudioStreamIndex
+                        } else {
+                            audioIndex
+                        }
+                    val playbackSubtitleIndex =
+                        if (alternate && transcodeType == PlayMethod.DIRECT_PLAY) {
+                            streamChoiceService.chooseSubtitleStream(
+                                item.data,
+                                source,
+                                alternateAudio?.stream,
+                                null,
+                                subtitleTrackChoices,
+                                preferences,
+                            )?.stream?.index
+                        } else if (alternate) {
+                            source.defaultSubtitleStreamIndex
+                        } else {
+                            selectedSubtitle
+                        }
+                    if (alternate) {
+                        Timber.i(
+                            "Selected alternate media source requested=%s selected=%s audio=%s subtitle=%s",
+                            sourceId,
+                            source.id,
+                            playbackAudioIndex,
+                            playbackSubtitleIndex,
+                        )
+                    }
                     val externalSubtitle =
-                        source.findExternalSubtitle(selectedSubtitle)?.let {
+                        source.findExternalSubtitle(playbackSubtitleIndex)?.let {
                             loadExternalSubtitle(item, source, it, backend)
                         }
-                    if (trackChange && source.findExternalSubtitle(selectedSubtitle) != null && externalSubtitle == null) {
+                    if (trackChange && source.findExternalSubtitle(playbackSubtitleIndex) != null && externalSubtitle == null) {
                         streamFailure(
                             request,
                             reason,
@@ -1021,12 +1173,12 @@ class PlaybackViewModel
                             playSessionId = response.playSessionId,
                             liveStreamId = source.liveStreamId,
                             mediaSourceInfo = source,
-                            audioIndex = audioIndex ?: TrackIndex.DISABLED,
+                            audioIndex = playbackAudioIndex ?: TrackIndex.DISABLED,
                             subtitleIndex =
-                                if (source.findExternalSubtitle(selectedSubtitle) != null && externalSubtitle == null) {
+                                if (source.findExternalSubtitle(playbackSubtitleIndex) != null && externalSubtitle == null) {
                                     TrackIndex.DISABLED
                                 } else {
-                                    selectedSubtitle ?: TrackIndex.DISABLED
+                                    playbackSubtitleIndex ?: TrackIndex.DISABLED
                                 },
                         )
 
@@ -1073,7 +1225,7 @@ class PlaybackViewModel
                             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                             .build()
                     installStream(request, playback, mediaItem, maxBitrate, startPosition)
-                    val localAudio = audioIndex.takeIf { transcodeType == PlayMethod.DIRECT_PLAY }
+                    val localAudio = playbackAudioIndex.takeIf { transcodeType == PlayMethod.DIRECT_PLAY }
                     if (localAudio != null || transcodeType == PlayMethod.DIRECT_PLAY || externalSubtitle != null) {
                         watchTracks(request, playback, localAudio, trackChange, expectedSidecarId = externalSubtitle?.id) {
                             acceptTrackSwitch(request, item, reason, saveIndex)
@@ -1082,11 +1234,7 @@ class PlaybackViewModel
                         acceptTrackSwitch(request, item, reason, saveIndex)
                     }
                     activePlayer.prepare()
-                    if (reason == StreamChangeReason.INITIAL || keepPlayWhenReady) {
-                        activePlayer.play()
-                    } else {
-                        activePlayer.pause()
-                    }
+                    setPlayIntent(if (reason == StreamChangeReason.INITIAL) startPlaying else keepPlayWhenReady || resumeOnForeground)
                     true
                 } catch (failure: CancellationException) {
                     throw failure
@@ -1385,6 +1533,63 @@ class PlaybackViewModel
             trackChangeListener = null
         }
 
+        internal fun setPlaybackInForeground(foreground: Boolean) {
+            if (closed || inForeground == foreground) return
+            inForeground = foreground
+            val activePlayer = currentPlayer.value?.player ?: return
+            if (foreground) {
+                val shouldResume = resumeOnForeground
+                resumeOnForeground = false
+                if (shouldResume && !activePlayer.isReleased && activePlayer.playerError == null &&
+                    activePlayer.playbackState != Player.STATE_ENDED
+                ) {
+                    activePlayer.play()
+                }
+            } else {
+                resumeOnForeground = activePlayer.playWhenReady && activePlayer.playbackState != Player.STATE_ENDED
+                savePlaybackCheckpoint(activePlayer)
+                activePlayer.pause()
+            }
+        }
+
+        private fun setPlayIntent(play: Boolean) {
+            resumeOnForeground = !inForeground && play
+            val activePlayer = currentPlayer.value?.player ?: return
+            if (inForeground && play) activePlayer.play() else activePlayer.pause()
+            if (!inForeground) savePlaybackCheckpoint(activePlayer)
+        }
+
+        private fun savePlaybackCheckpoint(activePlayer: Player) {
+            val playback = state.value.currentPlayback ?: return
+            if (activePlayer.isReleased || activePlayer.currentMediaItem?.mediaId != playback.itemId.toString()) return
+            if (activePlayer.playbackState == Player.STATE_ENDED) {
+                savedStateHandle.remove<Bundle>(playbackCheckpointKey)
+                return
+            }
+            savedStateHandle[playbackCheckpointKey] =
+                Bundle().apply {
+                    putString("itemId", playback.itemId.toString())
+                    putString("sourceId", playback.mediaSourceInfo.id)
+                    putLong("positionMs", activePlayer.currentPosition.coerceAtLeast(0))
+                    putInt("audioIndex", playback.audioIndex)
+                    putInt("subtitleIndex", playback.subtitleIndex)
+                    putBoolean("playWhenReady", resumeOnForeground)
+                }
+        }
+
+        private fun readPlaybackCheckpoint(): PlaybackCheckpoint? {
+            val checkpoint = savedStateHandle.get<Bundle>(playbackCheckpointKey) ?: return null
+            val checkpointItemId = checkpoint.getString("itemId")?.toUUIDOrNull() ?: return null
+            return PlaybackCheckpoint(
+                itemId = checkpointItemId,
+                sourceId = checkpoint.getString("sourceId"),
+                positionMs = checkpoint.getLong("positionMs").coerceAtLeast(0),
+                audioIndex = checkpoint.getInt("audioIndex", TrackIndex.UNSPECIFIED),
+                subtitleIndex = checkpoint.getInt("subtitleIndex", TrackIndex.UNSPECIFIED),
+                playWhenReady = checkpoint.getBoolean("playWhenReady"),
+            ).also { savedStateHandle.remove<Bundle>(playbackCheckpointKey) }
+        }
+
         private fun installStream(
             request: Long,
             playback: CurrentPlayback,
@@ -1500,7 +1705,7 @@ class PlaybackViewModel
             }
             setExternalSubtitle(previous.externalSubtitle)
             player.prepare()
-            player.playWhenReady = previous.wasPlaying
+            setPlayIntent(previous.wasPlaying || resumeOnForeground)
             if (notify) {
                 _state.update { it.copy(streamNotice = StreamNotice(request, R.string.playback_track_change_failed)) }
             }
@@ -1981,8 +2186,15 @@ class PlaybackViewModel
         }
 
         fun release() {
+            if (closed) return
+            closed = true
             Timber.v("release")
             ++streamRequest
+            initJob.cancel()
+            playlistJob?.cancel()
+            segmentJob?.cancel()
+            savedStateHandle.remove<Bundle>(playbackCheckpointKey)
+            screensaverService.keepScreenOn(false)
             disconnectPlayer()
         }
 
@@ -2029,13 +2241,9 @@ class PlaybackViewModel
                         navigationManager.goBack()
                     }
 
-                    PlaystateCommand.PAUSE -> {
-                        player.pause()
-                    }
+                    PlaystateCommand.PAUSE -> setPlayIntent(false)
 
-                    PlaystateCommand.UNPAUSE -> {
-                        player.play()
-                    }
+                    PlaystateCommand.UNPAUSE -> setPlayIntent(true)
 
                     PlaystateCommand.NEXT_TRACK -> {
                         playNextUp()
@@ -2063,9 +2271,12 @@ class PlaybackViewModel
                         )
                     }
 
-                    PlaystateCommand.PLAY_PAUSE -> {
-                        Util.handlePlayPauseButtonAction(player)
-                    }
+                    PlaystateCommand.PLAY_PAUSE ->
+                        if (inForeground) {
+                            Util.handlePlayPauseButtonAction(player)
+                        } else {
+                            setPlayIntent(!resumeOnForeground)
+                        }
                 }
             }
 

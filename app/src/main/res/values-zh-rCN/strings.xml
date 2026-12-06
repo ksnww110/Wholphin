@@ -702,6 +702,7 @@
     <string name="direct_play_unavailable">Jellyfin 未提供可用的直放源。已禁止自动转码。</string>
     <string name="direct_play_tracks_unavailable">直放无法使用所选的音频或字幕轨道。</string>
     <string name="playback_no_media_url">Jellyfin 未提供可用的播放地址。</string>
+    <string name="playback_no_compatible_source">Jellyfin 未返回可播放的媒体源。请检查影片版本、服务器播放权限和码率限制。</string>
     <string name="playback_failed">播放时出错</string>
     <string name="subtitle_advanced_style">字幕样式</string>
     <string name="subtitle_style_sdr">字幕样式（SDR）</string>

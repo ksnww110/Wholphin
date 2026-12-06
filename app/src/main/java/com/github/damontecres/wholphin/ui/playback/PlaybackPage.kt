@@ -66,7 +66,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.core.view.children
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.SubtitleView
@@ -132,10 +132,9 @@ fun PlaybackPage(
             creationCallback = { it.create(destination) },
         ),
 ) {
-    LifecycleStartEffect(destination) {
-        onStopOrDispose {
-            viewModel.release()
-        }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.setPlaybackInForeground(true)
+        onPauseOrDispose { viewModel.setPlaybackInForeground(false) }
     }
     val state by viewModel.state.collectAsState()
     when (val st = state.loading) {
@@ -151,13 +150,18 @@ fun PlaybackPage(
 
         LoadingState.Success -> {
             val playerState by viewModel.currentPlayer.collectAsState()
-            PlaybackPageContent(
-                playerInstance = playerState!!,
-                preferences = preferences,
-                destination = destination,
-                viewModel = viewModel,
-                modifier = modifier,
-            )
+            val playerInstance = playerState
+            if (playerInstance != null) {
+                PlaybackPageContent(
+                    playerInstance = playerInstance,
+                    preferences = preferences,
+                    destination = destination,
+                    viewModel = viewModel,
+                    modifier = modifier,
+                )
+            } else {
+                LoadingPage(modifier.background(Color.Black))
+            }
         }
     }
 }
