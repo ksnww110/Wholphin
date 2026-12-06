@@ -975,7 +975,7 @@ class PlaybackViewModelTests {
                     IOException("Response code: 302"),
                     PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
                 )
-            every { mockPlayer.playerError } returns error
+            every { (mockPlayer as Player).playerError } returns error
             viewModel.onPlayerError(error)
             testScheduler.advanceUntilIdle()
 
