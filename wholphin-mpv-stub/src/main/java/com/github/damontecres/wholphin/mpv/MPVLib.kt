@@ -4,6 +4,10 @@ package com.github.damontecres.wholphin.mpv
  * Stubs out MPVLib in wholphin-mpv
  */
 object MPVLib {
+    fun command(cmd: Array<out String>): Unit = throw MpvStubException()
+
+    fun getPropertyString(property: String): String? = throw MpvStubException()
+
     fun setPropertyString(
         key: String,
         value: String,

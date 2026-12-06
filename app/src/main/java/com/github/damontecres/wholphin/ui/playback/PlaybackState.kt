@@ -21,6 +21,7 @@ data class PlaybackState(
     val currentSegment: MediaSegmentState? = null,
     val analyticsState: AnalyticsState = AnalyticsState(),
     val subtitleCues: List<Cue> = emptyList(),
+    val externalAss: AssHandler? = null,
     val nextUp: BaseItem? = null,
     val playlistIndex: Int = 0,
     val playlist: Playlist = Playlist(emptyList()),

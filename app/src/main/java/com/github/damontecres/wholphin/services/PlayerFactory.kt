@@ -95,19 +95,7 @@ class PlayerFactory
             uri: Uri,
             mimeType: String,
         ): Uri {
-            val bytes =
-                DataSourceInputStream(videoDataSourceFactory.createDataSource(), DataSpec(uri)).use { input ->
-                    val result = ByteArrayOutputStream()
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        if (result.size() + count > MAX_SUBTITLE_BYTES) throw IOException("Subtitle response exceeds 4 MiB")
-                        result.write(buffer, 0, count)
-                    }
-                    if (result.size() == 0) throw IOException("Empty subtitle response")
-                    result.toByteArray()
-                }
+            val bytes = readVideoSubtitleBytes(uri)
             if (mimeType == MimeTypes.APPLICATION_SUBRIP) {
                 var valid = false
                 SubripParser().parse(bytes, SubtitleParser.OutputOptions.allCues()) { if (it.cues.isNotEmpty()) valid = true }
@@ -115,6 +103,20 @@ class PlayerFactory
             }
             return Uri.parse("data:$mimeType;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}")
         }
+
+        internal fun readVideoSubtitleBytes(uri: Uri): ByteArray =
+            DataSourceInputStream(videoDataSourceFactory.createDataSource(), DataSpec(uri)).use { input ->
+                val result = ByteArrayOutputStream()
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (result.size() + count > MAX_SUBTITLE_BYTES) throw IOException("Subtitle response exceeds 4 MiB")
+                    result.write(buffer, 0, count)
+                }
+                if (result.size() == 0) throw IOException("Empty subtitle response")
+                result.toByteArray()
+            }
 
         private companion object {
             const val MAX_SUBTITLE_BYTES = 4 * 1024 * 1024

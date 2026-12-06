@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.ui.playback
 
 import android.content.Context
 import android.media.MediaCodecList
+import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.annotation.OptIn
@@ -39,6 +40,7 @@ import com.github.damontecres.wholphin.data.model.Playlist
 import com.github.damontecres.wholphin.data.model.PlaylistItem
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoiceType
 import com.github.damontecres.wholphin.data.model.TrackIndex
+import com.github.damontecres.wholphin.mpv.MPVLib
 import com.github.damontecres.wholphin.mpv.MpvPlayer
 import com.github.damontecres.wholphin.preferences.AppPreference
 import com.github.damontecres.wholphin.preferences.PlayerBackend
@@ -86,6 +88,7 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.peerless2012.ass.media.AssHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -135,6 +138,7 @@ import org.jellyfin.sdk.model.extensions.inWholeTicks
 import org.jellyfin.sdk.model.extensions.ticks
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
+import java.io.File
 import java.io.IOException
 import java.util.Date
 import java.util.UUID
@@ -209,6 +213,25 @@ class PlaybackViewModel
         private var installedPlaySession: String? = null
         private var startingMedia = false
         private var pendingTrackSwitch: PendingTrackSwitch? = null
+        private var externalSubtitle: ExternalSubtitle? = null
+        private var externalSubtitleJob: Job? = null
+        private val mpvSubtitleFiles = mutableListOf<File>()
+        private var mpvSubtitleTrackId: String? = null
+
+        private sealed interface ExternalSubtitle {
+            data class Text(
+                val timeline: ExternalSubtitleTimeline,
+            ) : ExternalSubtitle
+
+            data class Ass(
+                val handler: AssHandler,
+            ) : ExternalSubtitle
+        }
+
+        private data class SubtitleRequest(
+            val uri: Uri,
+            val mimeType: String,
+        )
 
         private data class PendingTrackSwitch(
             val playback: CurrentPlayback,
@@ -216,6 +239,7 @@ class PlaybackViewModel
             val parameters: TrackSelectionParameters,
             val maxBitrate: Long,
             val wasPlaying: Boolean,
+            val externalSubtitle: ExternalSubtitle?,
             var onReady: (() -> Unit)? = null,
         )
 
@@ -262,7 +286,11 @@ class PlaybackViewModel
 
                 stopReportingPlayback()
                 clearTrackListener()
-                pendingTrackSwitch = null
+                clearPendingTrackSwitch()
+                setExternalSubtitle(null)
+                mpvSubtitleFiles.forEach { it.delete() }
+                mpvSubtitleFiles.clear()
+                mpvSubtitleTrackId = null
                 installedStreamRequest = 0L
                 installedPlaySession = null
                 player.release()
@@ -516,7 +544,7 @@ class PlaybackViewModel
                 val request =
                     onMain {
                         startingMedia = true
-                        pendingTrackSwitch = null
+                        clearPendingTrackSwitch()
                         clearTrackListener()
                         ++streamRequest
                     }
@@ -724,12 +752,23 @@ class PlaybackViewModel
                 val trackChange =
                     reason == StreamChangeReason.AUDIO || reason == StreamChangeReason.SUBTITLE ||
                         reason == StreamChangeReason.DOWNLOADED_SUBTITLE
+                val changingSubtitle = reason == StreamChangeReason.SUBTITLE || reason == StreamChangeReason.DOWNLOADED_SUBTITLE
+                if (playingSameItem && previous != null && changingSubtitle && !previous.hasBurnedInSubtitle()) {
+                    val source = updatedSource ?: previous.mediaSourceInfo
+                    val stream = source.findExternalSubtitle(selectedSubtitle)
+                    if (stream != null) {
+                        return@onMain changeExternalSubtitle(request, previous, source, stream, reason, saveIndex)
+                    }
+                }
                 if (playingSameItem && trackChange && previous != null && reason != StreamChangeReason.DOWNLOADED_SUBTITLE &&
                     (
                         previous.playMethod == PlayMethod.DIRECT_PLAY ||
                             (
-                                reason == StreamChangeReason.SUBTITLE && selectedSubtitle == TrackIndex.DISABLED &&
-                                    !previous.hasBurnedInSubtitle()
+                                changingSubtitle && !previous.hasBurnedInSubtitle() &&
+                                    (
+                                        selectedSubtitle == TrackIndex.DISABLED ||
+                                            activePlayer.currentTracks.isTypeSupported(C.TRACK_TYPE_TEXT)
+                                    )
                             )
                     )
                 ) {
@@ -758,6 +797,11 @@ class PlaybackViewModel
                         if (result.bothSelected) {
                             clearTrackListener()
                             activePlayer.trackSelectionParameters = result.trackSelectionParameters
+                            if (changingSubtitle) {
+                                setExternalSubtitle(null)
+                                _state.update { it.copy(subtitleCues = emptyList()) }
+                                clearMpvSubtitleTrack()
+                            }
                             updateCurrentPlayback {
                                 it?.copy(
                                     audioIndex = audioIndex ?: it.audioIndex,
@@ -767,10 +811,7 @@ class PlaybackViewModel
                             finishTrackSelection(request, item, reason, saveIndex)
                             return@onMain true
                         }
-                        val needsExternalSource =
-                            reason == StreamChangeReason.SUBTITLE && !result.subtitleSelected &&
-                                previous.mediaSourceInfo.findExternalSubtitle(selectedSubtitle) != null
-                        if (!needsExternalSource) {
+                        if (previous.playMethod == PlayMethod.DIRECT_PLAY) {
                             val message =
                                 if (reason == StreamChangeReason.AUDIO && result.audio == TrackSelected.UNSUPPORTED) {
                                     R.string.playback_audio_decoder_unavailable
@@ -792,14 +833,6 @@ class PlaybackViewModel
                 if (trackChange && directOnly && !playingSameItem) {
                     streamFailure(request, reason, activePlayer, R.string.playback_track_change_failed, "track groups not ready")
                     return@onMain false
-                }
-                if (playingSameItem && previous != null &&
-                    reason in setOf(StreamChangeReason.SUBTITLE, StreamChangeReason.DOWNLOADED_SUBTITLE)
-                ) {
-                    val source = updatedSource ?: previous.mediaSourceInfo
-                    if (source.findExternalSubtitle(selectedSubtitle) != null && !previous.hasBurnedInSubtitle()) {
-                        return@onMain changeExternalSubtitle(request, previous, source, selectedSubtitle!!, reason, saveIndex)
-                    }
                 }
 
                 val itemId = item.id
@@ -1026,6 +1059,7 @@ class PlaybackViewModel
                                     activePlayer.trackSelectionParameters,
                                     state.value.maxBitrate,
                                     keepPlayWhenReady,
+                                    externalSubtitle = this@PlaybackViewModel.externalSubtitle,
                                 )
                         } else {
                             null
@@ -1075,64 +1109,198 @@ class PlaybackViewModel
             request: Long,
             previous: CurrentPlayback,
             source: MediaSourceInfo,
-            index: Int,
+            stream: MediaStream,
             reason: StreamChangeReason,
             saveIndex: Int?,
         ): Boolean {
             val activePlayer = player
             val installed = activePlayer.currentMediaItem ?: return false
             if (source.id != previous.mediaSourceInfo.id) return false
-            val stream = source.findExternalSubtitle(index) ?: return false
-            val subtitle = loadExternalSubtitle(previous.item, source, stream, previous.backend)
-            if (request != streamRequest || player !== activePlayer || activePlayer.currentMediaItem != installed) return false
-            if (subtitle == null) {
-                streamFailure(request, reason, activePlayer, R.string.playback_subtitle_unavailable, "external subtitle could not be read")
-                return false
-            }
-            val params = activePlayer.trackSelectionParameters
-            val position = activePlayer.currentPosition
-            val retainedAudio =
-                activePlayer.currentTracks.groups.firstNotNullOfOrNull { group ->
-                    if (group.type != C.TRACK_TYPE_AUDIO) return@firstNotNullOfOrNull null
-                    (0 until group.length)
-                        .firstOrNull {
-                            group.isTrackSelected(
-                                it,
-                            ) && group.isTrackSupported(it)
-                        }?.let(group::getTrackFormat)
+            val nativeAss = currentPlayer.value?.assHandler
+            var localSubtitle: ExternalSubtitle? = null
+            var mpvFile: File? = null
+            try {
+                withContext(WholphinDispatchers.IO) {
+                    val subtitle =
+                        resolveExternalSubtitle(previous.item, source, stream)
+                            ?: throw IOException("No usable subtitle URL")
+                    val bytes = playerFactory.readVideoSubtitleBytes(subtitle.uri)
+                    if (activePlayer is MpvPlayer) {
+                        val extension =
+                            when (subtitle.mimeType) {
+                                MimeTypes.TEXT_SSA -> ".ass"
+                                MimeTypes.TEXT_VTT -> ".vtt"
+                                MimeTypes.APPLICATION_TTML -> ".ttml"
+                                MimeTypes.APPLICATION_PGS -> ".sup"
+                                MimeTypes.APPLICATION_SUBRIP -> ".srt"
+                                else -> throw IOException("Unsupported MPV subtitle file")
+                            }
+                        val file = File.createTempFile("subtitle-", extension, context.cacheDir)
+                        mpvFile = file
+                        file.writeBytes(bytes)
+                    } else {
+                        localSubtitle =
+                            if (nativeAss != null && subtitle.mimeType == MimeTypes.TEXT_SSA) {
+                                createExternalAss(bytes, nativeAss)
+                            } else {
+                                ExternalSubtitle.Text(ExternalSubtitleTimeline.parse(bytes, subtitle.mimeType))
+                            }
+                    }
                 }
-            pendingTrackSwitch = PendingTrackSwitch(previous, installed, params, state.value.maxBitrate, activePlayer.playWhenReady)
-            val replacement = installed.buildUpon().setSubtitleConfigurations(listOf(subtitle)).build()
-            val updated = previous.copy(mediaSourceInfo = source, subtitleIndex = index)
-            clearTrackListener()
-            activePlayer.trackSelectionParameters =
-                params
-                    .buildUpon()
-                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                    .build()
-            installedStreamRequest = request
-            _state.update { it.copy(currentPlayback = updated, subtitleCues = emptyList()) }
-            Timber.i(
-                "Replacing sidecar request=%s session=%s subtitle=%s sameVideoUri=true positionMs=%s",
-                request,
-                previous.playSessionId,
-                index,
-                position,
-            )
-            activePlayer.setMediaItem(replacement, position)
-            watchTracks(
-                request,
-                updated,
-                audioIndex = null,
-                explicit = true,
-                retainedAudioFormat = retainedAudio,
-                expectedSidecarId = subtitle.id,
-            ) {
-                acceptTrackSwitch(request, previous.item, reason, saveIndex)
+                if (request != streamRequest || player !== activePlayer || activePlayer.currentMediaItem != installed ||
+                    !hasActiveMedia(previous, activePlayer)
+                ) {
+                    return false
+                }
+                if (activePlayer is MpvPlayer) {
+                    val file = checkNotNull(mpvFile)
+                    val oldId = MPVLib.getPropertyString("sid")
+                    MPVLib.command(
+                        arrayOf("sub-add", file.absolutePath, "select", stream.title ?: "External subtitles", stream.language.orEmpty()),
+                    )
+                    val newId =
+                        MPVLib.getPropertyString("sid")?.takeIf { it.toIntOrNull() != null && it != oldId }
+                            ?: throw IOException("MPV did not select the subtitle")
+                    clearMpvSubtitleTrack()
+                    mpvSubtitleTrackId = newId
+                    mpvSubtitleFiles.add(file)
+                    mpvFile = null
+                } else {
+                    val params = activePlayer.trackSelectionParameters
+                    val textDisabled =
+                        params
+                            .buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                            .build()
+                    if (textDisabled != params) activePlayer.trackSelectionParameters = textDisabled
+                }
+                clearTrackListener()
+                _state.update {
+                    it.copy(
+                        currentPlayback = it.currentPlayback?.copy(mediaSourceInfo = source, subtitleIndex = stream.index),
+                        subtitleCues = emptyList(),
+                        streamNotice = null,
+                    )
+                }
+                setExternalSubtitle(localSubtitle)
+                localSubtitle = null
+                finishTrackSelection(request, previous.item, reason, saveIndex)
+                return true
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                streamFailure(
+                    request,
+                    reason,
+                    activePlayer,
+                    R.string.playback_subtitle_unavailable,
+                    "external subtitle could not be selected: ${failure.javaClass.simpleName}",
+                )
+                return false
+            } finally {
+                (localSubtitle as? ExternalSubtitle.Ass)?.handler?.release()
+                mpvFile?.delete()
             }
-            activePlayer.prepare()
-            return true
+        }
+
+        private fun createExternalAss(
+            bytes: ByteArray,
+            nativeAss: AssHandler,
+        ): ExternalSubtitle.Ass {
+            val handler = AssHandler(nativeAss.renderType, nativeAss.config)
+            try {
+                val format =
+                    Format
+                        .Builder()
+                        .setId("external-ass")
+                        .setSampleMimeType(MimeTypes.TEXT_SSA)
+                        .build()
+                val track = handler.createTrack(format)
+                track.readBuffer(bytes)
+                if (track.getEvents().isNullOrEmpty()) throw IOException("ASS subtitle has no events")
+                handler.render?.setTrack(track)
+                return ExternalSubtitle.Ass(handler)
+            } catch (failure: Exception) {
+                handler.release()
+                throw failure
+            }
+        }
+
+        private fun clearMpvSubtitleTrack() {
+            mpvSubtitleTrackId?.let { MPVLib.command(arrayOf("sub-remove", it)) }
+            mpvSubtitleTrackId = null
+        }
+
+        private fun setExternalSubtitle(subtitle: ExternalSubtitle?) {
+            val old = externalSubtitle
+            if (old === subtitle) return
+            externalSubtitle = subtitle
+            if (old !== pendingTrackSwitch?.externalSubtitle) (old as? ExternalSubtitle.Ass)?.handler?.release()
+            _state.update { it.copy(externalAss = (subtitle as? ExternalSubtitle.Ass)?.handler, subtitleCues = emptyList()) }
+            refreshExternalSubtitle()
+        }
+
+        private fun clearPendingTrackSwitch() {
+            val old = pendingTrackSwitch?.externalSubtitle
+            pendingTrackSwitch = null
+            if (old !== externalSubtitle) (old as? ExternalSubtitle.Ass)?.handler?.release()
+        }
+
+        private fun refreshExternalSubtitle() {
+            updateExternalSubtitleCues()
+            externalSubtitleJob?.cancel()
+            externalSubtitleJob =
+                if (externalSubtitle is ExternalSubtitle.Text && player.isPlaying) {
+                    viewModelScope.launch(WholphinDispatchers.Main) {
+                        while (player.isPlaying && externalSubtitle is ExternalSubtitle.Text) {
+                            delay(40)
+                            updateExternalSubtitleCues()
+                        }
+                    }
+                } else {
+                    null
+                }
+        }
+
+        private fun updateExternalSubtitleCues() {
+            val timeline = (externalSubtitle as? ExternalSubtitle.Text)?.timeline ?: return
+            val position = player.currentPosition
+            val cues =
+                if (position >= 0 && player.playbackState != Player.STATE_ENDED) timeline.cuesAt(position * 1_000) else emptyList()
+            if (state.value.subtitleCues != cues) _state.update { it.copy(subtitleCues = cues) }
+        }
+
+        private fun resolveExternalSubtitle(
+            item: BaseItem,
+            source: MediaSourceInfo,
+            stream: MediaStream,
+        ): SubtitleRequest? {
+            val codec = stream.codec?.lowercase()
+            val mime = subtitleMimeTypes[codec] ?: subtitleMimeTypes[stream.path?.substringAfterLast('.')?.lowercase()] ?: return null
+            val delivery = stream.deliveryUrl?.takeIf(String::isNotBlank)
+            val url =
+                if (delivery != null && delivery.isPlayableHttpUrl()) {
+                    delivery
+                } else if (delivery != null) {
+                    api.createUrl(delivery)
+                } else {
+                    val sourceId = source.id ?: return null
+                    api.subtitleApi.getSubtitleUrl(item.id, sourceId, stream.index, codec ?: "srt")
+                }
+            val subtitleUrl = url.toHttpUrlOrNull() ?: return null
+            val server = api.baseUrl?.toHttpUrlOrNull()
+            val token = api.accessToken
+            val authenticated =
+                if (server != null && token.isNotNullOrBlank() &&
+                    subtitleUrl.scheme == server.scheme && subtitleUrl.host == server.host && subtitleUrl.port == server.port &&
+                    subtitleUrl.queryParameterNames.none { it.equals("api_key", ignoreCase = true) }
+                ) {
+                    subtitleUrl.newBuilder().addQueryParameter("api_key", token).build()
+                } else {
+                    subtitleUrl
+                }
+            return SubtitleRequest(authenticated.toString().toUri(), mime)
         }
 
         private suspend fun loadExternalSubtitle(
@@ -1142,35 +1310,10 @@ class PlaybackViewModel
             backend: PlayerBackend,
         ): MediaItem.SubtitleConfiguration? =
             withContext(WholphinDispatchers.IO) {
-                val codec = stream.codec?.lowercase()
-                val mime =
-                    subtitleMimeTypes[codec] ?: subtitleMimeTypes[stream.path?.substringAfterLast('.')?.lowercase()]
-                        ?: return@withContext null
-                val delivery = stream.deliveryUrl?.takeIf(String::isNotBlank)
-                val url =
-                    if (delivery != null && delivery.isPlayableHttpUrl()) {
-                        delivery
-                    } else if (delivery != null) {
-                        api.createUrl(delivery)
-                    } else {
-                        val sourceId = source.id ?: return@withContext null
-                        api.subtitleApi.getSubtitleUrl(item.id, sourceId, stream.index, codec ?: "srt")
-                    }
-                val subtitleUrl = url.toHttpUrlOrNull() ?: return@withContext null
-                val server = api.baseUrl?.toHttpUrlOrNull()
-                val token = api.accessToken
-                val authenticated =
-                    if (server != null && token.isNotNullOrBlank() &&
-                        subtitleUrl.scheme == server.scheme && subtitleUrl.host == server.host && subtitleUrl.port == server.port &&
-                        subtitleUrl.queryParameterNames.none { it.equals("api_key", ignoreCase = true) }
-                    ) {
-                        subtitleUrl.newBuilder().addQueryParameter("api_key", token).build()
-                    } else {
-                        subtitleUrl
-                    }.toString().toUri()
+                val subtitle = resolveExternalSubtitle(item, source, stream) ?: return@withContext null
                 val uri =
                     try {
-                        if (backend == PlayerBackend.MPV) authenticated else playerFactory.readVideoSubtitle(authenticated, mime)
+                        if (backend == PlayerBackend.MPV) subtitle.uri else playerFactory.readVideoSubtitle(subtitle.uri, subtitle.mimeType)
                     } catch (failure: IOException) {
                         Timber.w(
                             "Sidecar read failed source=%s subtitle=%s cause=%s",
@@ -1183,7 +1326,7 @@ class PlaybackViewModel
                 MediaItem.SubtitleConfiguration
                     .Builder(uri)
                     .setId("e:${stream.index}")
-                    .setMimeType(mime)
+                    .setMimeType(subtitle.mimeType)
                     .setLanguage(stream.language)
                     .setLabel(stream.title)
                     .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or if (stream.isForced) C.SELECTION_FLAG_FORCED else 0)
@@ -1197,7 +1340,6 @@ class PlaybackViewModel
             playback: CurrentPlayback,
             audioIndex: Int?,
             explicit: Boolean,
-            retainedAudioFormat: Format? = null,
             expectedSidecarId: String? = null,
             onAccepted: () -> Unit,
         ) {
@@ -1212,7 +1354,6 @@ class PlaybackViewModel
                     playback.subtitleIndex,
                     playback.mediaSourceInfo,
                     legacyExternalIds = activePlayer is MpvPlayer,
-                    retainedAudioFormat = retainedAudioFormat,
                     expectedSidecarId = expectedSidecarId,
                 ) { result, tracks ->
                     if (installedStreamRequest != request || player !== activePlayer ||
@@ -1252,6 +1393,8 @@ class PlaybackViewModel
             positionMs: Long,
         ) {
             clearTrackListener()
+            setExternalSubtitle(null)
+            mpvSubtitleTrackId = null
             stopReportingPlayback()
             installedStreamRequest = request
             installedPlaySession = playback.playSessionId
@@ -1323,7 +1466,8 @@ class PlaybackViewModel
             )
             if (!auxiliary) {
                 clearTrackListener()
-                pendingTrackSwitch = null
+                clearPendingTrackSwitch()
+                setExternalSubtitle(null)
                 stopReportingPlayback()
                 activePlayer.stop()
                 _state.update {
@@ -1354,6 +1498,7 @@ class PlaybackViewModel
             } else {
                 installStream(request, previous.playback, previous.media, previous.maxBitrate, position)
             }
+            setExternalSubtitle(previous.externalSubtitle)
             player.prepare()
             player.playWhenReady = previous.wasPlaying
             if (notify) {
@@ -1380,7 +1525,7 @@ class PlaybackViewModel
         ) {
             val pending = pendingTrackSwitch
             if (pending == null || player.playbackState == Player.STATE_READY) {
-                pendingTrackSwitch = null
+                clearPendingTrackSwitch()
                 finishTrackSelection(request, item, reason, saveIndex)
             } else {
                 pending.onReady = { finishTrackSelection(request, item, reason, saveIndex) }
@@ -1495,9 +1640,10 @@ class PlaybackViewModel
             }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            updateExternalSubtitleCues()
             if (playbackState == Player.STATE_READY) {
                 pendingTrackSwitch?.onReady?.let { accept ->
-                    pendingTrackSwitch = null
+                    clearPendingTrackSwitch()
                     accept()
                 }
             }
@@ -1804,7 +1950,15 @@ class PlaybackViewModel
         }
 
         override fun onCues(cueGroup: CueGroup) {
-            _state.update { it.copy(subtitleCues = cueGroup.cues) }
+            if (externalSubtitle == null) _state.update { it.copy(subtitleCues = cueGroup.cues) }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            updateExternalSubtitleCues()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -2069,6 +2223,7 @@ class PlaybackViewModel
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             screensaverService.keepScreenOn(isPlaying)
+            if (externalSubtitle is ExternalSubtitle.Text) refreshExternalSubtitle()
         }
 
         override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {

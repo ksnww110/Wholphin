@@ -1,7 +1,6 @@
 package com.github.damontecres.wholphin.ui.playback
 
 import androidx.media3.common.C
-import androidx.media3.common.Format
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.text.CueGroup
@@ -24,7 +23,6 @@ internal class TracksChangedListener(
     private val subtitleIndex: Int?,
     private val source: MediaSourceInfo,
     private val legacyExternalIds: Boolean,
-    private val retainedAudioFormat: Format? = null,
     private val expectedSidecarId: String? = null,
     private val onComplete: (TrackSelectionResult, Tracks) -> Unit,
 ) : Player.Listener {
@@ -84,7 +82,6 @@ internal class TracksChangedListener(
                 subtitleIndex,
                 source,
                 legacyExternalIds = legacyExternalIds,
-                retainedAudioFormat = retainedAudioFormat,
                 sidecarCueDisplayed = sidecarCueDisplayed,
             )
         Timber.d(

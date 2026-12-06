@@ -643,7 +643,7 @@ class PlaybackViewModelTests {
         }
 
     @Test
-    fun `sidecar switch keeps the video URL and session and a failed download leaves audio untouched`() =
+    fun `sidecar switch preserves media audio override position and session even after a failed download`() =
         runTest(testDispatcher) {
             setupPreferences { cinemaMode = false }
             capturePlayingSession()
@@ -656,18 +656,31 @@ class PlaybackViewModelTests {
                     codec = "SRT",
                     deliveryUrl = "/Subtitles/12/Stream.srt",
                 )
-            val source = mediaSource.copy(mediaStreams = mediaSource.mediaStreams.orEmpty() + external)
+            val alternateAudio =
+                mediaSource.mediaStreams
+                    .orEmpty()
+                    .first { it.type == MediaStreamType.AUDIO }
+                    .copy(index = 3)
+            val source = mediaSource.copy(mediaStreams = mediaSource.mediaStreams.orEmpty() + listOf(alternateAudio, external))
             serve(source)
             every { mockApi.createUrl("/Subtitles/12/Stream.srt") } returns "http://localhost:8096/Subtitles/12/Stream.srt"
             every { mockApi.baseUrl } returns "http://localhost:8096"
             every { mockApi.accessToken } returns "test-token"
-            every { mockPlayerFactory.readVideoSubtitle(any(), MimeTypes.APPLICATION_SUBRIP) } throws IOException("404")
-            every { mockPlayer.currentPosition } returns 42000
+            every { mockPlayerFactory.readVideoSubtitleBytes(any()) } throws IOException("404")
+            var position = 42_000L
+            every { mockPlayer.currentPosition } answers { position }
             val vm = createViewModel(Destination.Playback(movie.id, 0))
             val original = activeItem!!
-            val audio = track("0:1", MimeTypes.AUDIO_AAC, true)
-            exposeTracks(audio, track("0:2", MimeTypes.TEXT_VTT, true))
+            val defaultAudio = track("0:1", MimeTypes.AUDIO_AAC, true)
+            val audio = track("0:3", MimeTypes.AUDIO_AAC, true)
+            val embeddedGroup = track("0:2", MimeTypes.TEXT_VTT, true)
+            exposeTracks(defaultAudio, audio, embeddedGroup)
             testScheduler.advanceUntilIdle()
+            vm.changeAudioStream(alternateAudio.index)
+            testScheduler.advanceUntilIdle()
+            exposeTracks(track("0:1", MimeTypes.AUDIO_AAC), audio, embeddedGroup)
+            val originalAudioOverride = trackParameters.overrides.getValue(audio.mediaTrackGroup)
+            val originalParameters = trackParameters
 
             vm.changeSubtitleStream(12)
             testScheduler.advanceUntilIdle()
@@ -678,24 +691,16 @@ class PlaybackViewModelTests {
                     ?.subtitleIndex,
             )
             Assert.assertEquals(LoadingState.Success, vm.state.value.loading)
-            Assert.assertTrue(playerTracks.groups.first().isSelected)
+            Assert.assertEquals(audio, playerTracks.groups.single { it.type == C.TRACK_TYPE_AUDIO && it.isSelected })
             verify(exactly = 1) { mockPlayer.prepare() }
 
-            every { mockPlayerFactory.readVideoSubtitle(any(), MimeTypes.APPLICATION_SUBRIP) } returns
-                Uri.parse("data:application/x-subrip,valid")
+            Assert.assertEquals(originalParameters, trackParameters)
+            every { mockPlayerFactory.readVideoSubtitleBytes(any()) } returns
+                "1\n00:00:41,000 --> 00:00:44,000\nExternal subtitle\n".encodeToByteArray()
             vm.changeSubtitleStream(12)
-            testScheduler.runCurrent()
-            exposeTracks(audio, track("1:e:12", MimeTypes.TEXT_VTT))
             testScheduler.advanceUntilIdle()
-            Assert.assertEquals(original.localConfiguration?.uri, activeItem?.localConfiguration?.uri)
-            Assert.assertEquals(
-                "e:12",
-                activeItem!!
-                    .localConfiguration!!
-                    .subtitleConfigurations
-                    .single()
-                    .id,
-            )
+
+            Assert.assertSame(original, activeItem)
             Assert.assertEquals(
                 playSessionId,
                 vm.state.value.currentPlayback
@@ -706,108 +711,9 @@ class PlaybackViewModelTests {
                 vm.state.value.currentPlayback
                     ?.subtitleIndex,
             )
-            Assert.assertEquals(
-                "1:e:12",
-                trackParameters.overrides.keys
-                    .single { it.type == C.TRACK_TYPE_TEXT }
-                    .getFormat(0)
-                    .id,
-            )
-            verify(exactly = 1) { mockPlayer.setMediaItem(any<MediaItem>(), 42000) }
-            verify(exactly = 0) { mockPlayer.stop() }
-            verify(exactly = 2) {
-                mockPlayerFactory.readVideoSubtitle(
-                    Uri.parse("http://localhost:8096/Subtitles/12/Stream.srt?api_key=test-token"),
-                    MimeTypes.APPLICATION_SUBRIP,
-                )
-            }
-            coVerify(exactly = 1) { mockMediaInfoApi.getPostedPlaybackInfo(movie.id, any()) }
-        }
-
-    @Test
-    fun `subtitle with a rebuilt audio format stays selected after the discovery deadline`() =
-        runTest(testDispatcher) {
-            setupPreferences { cinemaMode = false }
-            capturePlayingSession()
-            val external =
-                mediaSource.mediaStreams
-                    .orEmpty()
-                    .first { it.type == MediaStreamType.SUBTITLE }
-                    .copy(
-                        index = 12,
-                        deliveryMethod = SubtitleDeliveryMethod.EXTERNAL,
-                        isExternal = true,
-                        codec = "srt",
-                        deliveryUrl = "/Subtitles/12/Stream.srt",
-                    )
-            val source = mediaSource.copy(mediaStreams = mediaSource.mediaStreams.orEmpty() + external)
-            serve(source)
-            every { mockApi.createUrl("/Subtitles/12/Stream.srt") } returns "http://localhost:8096/Subtitles/12/Stream.srt"
-            every { mockPlayerFactory.readVideoSubtitle(any(), MimeTypes.APPLICATION_SUBRIP) } returns
-                Uri.parse("data:application/x-subrip,valid")
-            val vm = createViewModel(Destination.Playback(movie.id, 0))
-            exposeTracks(track("0:1", MimeTypes.AUDIO_AAC, true), track("0:2", MimeTypes.TEXT_VTT, true))
-            testScheduler.advanceUntilIdle()
-
-            vm.changeSubtitleStream(12)
-            testScheduler.runCurrent()
-            exposeTracks(track("new-audio-id", MimeTypes.AUDIO_AAC, true), track("1:e:12", MimeTypes.TEXT_VTT, true))
-            testScheduler.advanceUntilIdle()
-
-            Assert.assertEquals(
-                12,
-                vm.state.value.currentPlayback
-                    ?.subtitleIndex,
-            )
+            Assert.assertEquals(originalAudioOverride, trackParameters.overrides[audio.mediaTrackGroup])
+            Assert.assertTrue(C.TRACK_TYPE_TEXT in trackParameters.disabledTrackTypes)
             Assert.assertNull(vm.state.value.streamNotice)
-            verify(exactly = 2) { mockPlayer.setMediaItem(any<MediaItem>(), any<Long>()) }
-            coVerify(exactly = 1) { mockMediaInfoApi.getPostedPlaybackInfo(movie.id, any()) }
-        }
-
-    @Test
-    fun `rendered sidecar cues confirm selection even when Media3 drops the sidecar ID`() =
-        runTest(testDispatcher) {
-            setupPreferences { cinemaMode = false }
-            capturePlayingSession()
-            val external =
-                mediaSource.mediaStreams
-                    .orEmpty()
-                    .first { it.type == MediaStreamType.SUBTITLE }
-                    .copy(
-                        index = 12,
-                        deliveryMethod = SubtitleDeliveryMethod.EXTERNAL,
-                        isExternal = true,
-                        codec = "srt",
-                        deliveryUrl = "/Subtitles/12/Stream.srt",
-                    )
-            val source =
-                mediaSource.copy(
-                    mediaStreams =
-                        mediaSource.mediaStreams
-                            .orEmpty()
-                            .filter { it.type != MediaStreamType.SUBTITLE } + external,
-                )
-            serve(source)
-            every { mockApi.createUrl("/Subtitles/12/Stream.srt") } returns "http://localhost:8096/Subtitles/12/Stream.srt"
-            every { mockPlayerFactory.readVideoSubtitle(any(), MimeTypes.APPLICATION_SUBRIP) } returns
-                Uri.parse("data:application/x-subrip,valid")
-            val vm = createViewModel(Destination.Playback(movie.id, 0))
-            val groups = arrayOf(track("0:1", MimeTypes.AUDIO_AAC, true), track(null, MimeTypes.TEXT_VTT, true))
-            // First let automatic discovery finish, then explicitly select the sidecar.
-            exposeTracks(*groups)
-            testScheduler.advanceUntilIdle()
-            vm.changeSubtitleStream(12)
-            testScheduler.runCurrent()
-            exposeTracks(*groups)
-            val cues = CueGroup(listOf(Cue.Builder().setText("External subtitle").build()), 1000)
-            playerListeners.toList().forEach { it.onCues(cues) }
-            testScheduler.advanceUntilIdle()
-
-            Assert.assertEquals(
-                12,
-                vm.state.value.currentPlayback
-                    ?.subtitleIndex,
-            )
             Assert.assertEquals(
                 "External subtitle",
                 vm.state.value.subtitleCues
@@ -815,9 +721,156 @@ class PlaybackViewModelTests {
                     .text
                     .toString(),
             )
-            Assert.assertNull(vm.state.value.streamNotice)
+
+            val embeddedCue = CueGroup(listOf(Cue.Builder().setText("Stale embedded subtitle").build()), 1000)
+            vm.onCues(embeddedCue)
+            Assert.assertEquals(
+                "External subtitle",
+                vm.state.value.subtitleCues
+                    .single()
+                    .text
+                    .toString(),
+            )
+
+            val discontinuity = mockk<Player.PositionInfo>()
+            position = 65_000
+            vm.onPositionDiscontinuity(discontinuity, discontinuity, Player.DISCONTINUITY_REASON_SEEK)
+            Assert.assertTrue(
+                vm.state.value.subtitleCues
+                    .isEmpty(),
+            )
+            position = 42_000
+            vm.onPositionDiscontinuity(discontinuity, discontinuity, Player.DISCONTINUITY_REASON_SEEK)
+            Assert.assertEquals(
+                "External subtitle",
+                vm.state.value.subtitleCues
+                    .single()
+                    .text
+                    .toString(),
+            )
+
+            vm.changeSubtitleStream(embedded.index)
+            testScheduler.advanceUntilIdle()
+            vm.onCues(embeddedCue)
+            Assert.assertEquals(
+                embedded.index,
+                vm.state.value.currentPlayback
+                    ?.subtitleIndex,
+            )
+            Assert.assertEquals(
+                "Stale embedded subtitle",
+                vm.state.value.subtitleCues
+                    .single()
+                    .text
+                    .toString(),
+            )
+            Assert.assertEquals(originalAudioOverride, trackParameters.overrides[audio.mediaTrackGroup])
+
+            vm.changeSubtitleStream(TrackIndex.DISABLED)
+            testScheduler.advanceUntilIdle()
+            Assert.assertTrue(
+                vm.state.value.subtitleCues
+                    .isEmpty(),
+            )
+            Assert.assertEquals(
+                TrackIndex.DISABLED,
+                vm.state.value.currentPlayback
+                    ?.subtitleIndex,
+            )
+            Assert.assertEquals(originalAudioOverride, trackParameters.overrides[audio.mediaTrackGroup])
+            Assert.assertSame(original, activeItem)
+            verify(exactly = 1) { mockPlayer.setMediaItem(any<MediaItem>(), any<Long>()) }
+            verify(exactly = 1) { mockPlayer.prepare() }
+            verify(exactly = 0) { mockPlayer.stop() }
+            Assert.assertEquals(
+                alternateAudio.index,
+                vm.state.value.currentPlayback
+                    ?.audioIndex,
+            )
+            verify(exactly = 0) { mockPlayer.playWhenReady = any() }
+            verify(exactly = 0) { mockPlayer.seekTo(any<Long>()) }
+            verify(exactly = 2) {
+                mockPlayerFactory.readVideoSubtitleBytes(Uri.parse("http://localhost:8096/Subtitles/12/Stream.srt?api_key=test-token"))
+            }
             coVerify(exactly = 1) { mockMediaInfoApi.getPostedPlaybackInfo(movie.id, any()) }
         }
+
+    @Test
+    fun `the newest external subtitle selection wins when requests overlap`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            capturePlayingSession()
+            val embedded = mediaSource.mediaStreams.orEmpty().first { it.type == MediaStreamType.SUBTITLE }
+            val first =
+                embedded.copy(
+                    index = 12,
+                    isExternal = true,
+                    codec = "srt",
+                    deliveryMethod = SubtitleDeliveryMethod.EXTERNAL,
+                    deliveryUrl = "http://localhost:8096/first.srt",
+                )
+            val second = first.copy(index = 13, deliveryUrl = "http://localhost:8096/second.srt")
+            serve(mediaSource.copy(mediaStreams = mediaSource.mediaStreams.orEmpty() + listOf(first, second)))
+            every { mockApi.baseUrl } returns "http://localhost:8096"
+            every { mockApi.accessToken } returns null
+            every { mockPlayer.currentPosition } returns 1_500L
+            every { mockPlayerFactory.readVideoSubtitleBytes(Uri.parse(second.deliveryUrl)) } returns
+                "1\n00:00:01,000 --> 00:00:02,000\nNewest selection\n".encodeToByteArray()
+            // Start the first request, then supersede it before its I/O block runs.
+            val vm = createViewModel(Destination.Playback(movie.id, 0))
+            exposeTracks(track("0:1", MimeTypes.AUDIO_AAC, true), track("0:2", MimeTypes.TEXT_VTT, true))
+            testScheduler.advanceUntilIdle()
+            every { mockPlayerFactory.readVideoSubtitleBytes(Uri.parse(first.deliveryUrl)) } returns
+                "1\n00:00:01,000 --> 00:00:02,000\nOld selection\n".encodeToByteArray()
+            vm.changeSubtitleStream(first.index)
+            vm.changeSubtitleStream(second.index)
+            testScheduler.advanceUntilIdle()
+
+            Assert.assertEquals(
+                second.index,
+                vm.state.value.currentPlayback
+                    ?.subtitleIndex,
+            )
+            Assert.assertEquals(
+                "Newest selection",
+                vm.state.value.subtitleCues
+                    .single()
+                    .text
+                    .toString(),
+            )
+            Assert.assertNull(vm.state.value.streamNotice)
+            verify(exactly = 1) { mockPlayer.setMediaItem(any<MediaItem>(), any<Long>()) }
+            verify(exactly = 1) { mockPlayer.prepare() }
+        }
+
+    @Test
+    fun `webvtt overlapping cues follow the current position in both directions`() {
+        val bytes =
+            (
+                "WEBVTT\n\n00:01.000 --> 00:04.000\nFirst\n\n" +
+                    "00:02.000 --> 00:03.000\nSecond\n"
+            ).encodeToByteArray()
+        val timeline = ExternalSubtitleTimeline.parse(bytes, MimeTypes.TEXT_VTT)
+        Assert.assertEquals(setOf("First", "Second"), timeline.cuesAt(2_000_000).map { it.text.toString() }.toSet())
+        Assert.assertEquals(
+            "First",
+            timeline
+                .cuesAt(3_000_000)
+                .single()
+                .text
+                .toString(),
+        )
+        Assert.assertTrue(timeline.cuesAt(4_000_000).isEmpty())
+        Assert.assertEquals(
+            "First",
+            timeline
+                .cuesAt(1_000_000)
+                .single()
+                .text
+                .toString(),
+        )
+        Assert.assertTrue(timeline.cuesAt(999_999).isEmpty())
+    }
 
     @Test
     fun `a manual mismatch keeps the previous track choices and media`() =

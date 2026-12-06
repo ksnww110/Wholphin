@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.ui.playback
 
 import android.graphics.Typeface
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -33,6 +34,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -81,6 +83,7 @@ import com.github.damontecres.wholphin.preferences.DpadSeekMode
 import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.preferences.skipBackOnResume
+import com.github.damontecres.wholphin.services.isReleased
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.AspectRatios
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
@@ -105,6 +108,7 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.Media3SubtitleOverride
+import com.github.damontecres.wholphin.util.subtitleMimeTypes
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -544,13 +548,20 @@ fun PlaybackPageContent(
                 analyticsState = state.analyticsState,
             )
 
+            val externalAss = state.externalAss
             val selectedAss =
-                state.currentPlayback?.let { playback ->
-                    playback.tracks.any { it.selected && it.format.sampleMimeType == MimeTypes.TEXT_SSA } ||
-                        playback.mediaSourceInfo.mediaStreams.orEmpty().any {
-                            it.index == playback.subtitleIndex && it.codec?.lowercase() in listOf("ass", "ssa")
-                        }
-                } == true
+                externalAss != null ||
+                    state.currentPlayback?.let { playback ->
+                        val stream =
+                            playback.mediaSourceInfo.mediaStreams
+                                .orEmpty()
+                                .firstOrNull { it.index == playback.subtitleIndex }
+                        val mime =
+                            subtitleMimeTypes[stream?.codec?.lowercase()]
+                                ?: subtitleMimeTypes[stream?.path?.substringAfterLast('.')?.lowercase()]
+                        mime?.let { it == MimeTypes.TEXT_SSA }
+                            ?: playback.tracks.any { it.selected && it.format.sampleMimeType == MimeTypes.TEXT_SSA }
+                    } == true
             val useTextStyle = player !is MpvPlayer && (!selectedAss || (!nativeAss && subtitleSettings.overrideAssText))
             val legacyCues =
                 remember(state.subtitleCues, useTextStyle) {
@@ -609,6 +620,7 @@ fun PlaybackPageContent(
                     }
                     subtitleView.children.firstOrNull { it is AssSubtitleView }?.let {
                         (it as? AssSubtitleView)?.apply {
+                            visibility = if (state.externalAss == null && selectedAss) View.VISIBLE else View.INVISIBLE
                             val resized =
                                 layoutParams.let { it.width != playerSurfaceSize.width || it.height != playerSurfaceSize.height }
 
@@ -643,6 +655,36 @@ fun PlaybackPageContent(
                                 }
                         },
             )
+            if (externalAss != null) {
+                key(externalAss) {
+                    AndroidView(
+                        factory = { AssSubtitleView(it, externalAss) },
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .align(Alignment.Center)
+                                .graphicsLayer { alpha = if (subtitleVisible) 1f else 0f },
+                    )
+                }
+                LaunchedEffect(externalAss, playerSurfaceSize) {
+                    if (player.isReleased) return@LaunchedEffect
+                    var lastPosition = Long.MIN_VALUE
+                    val videoSize = player.videoSize
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        externalAss.render?.setStorageSize(videoSize.width, videoSize.height)
+                    }
+                    while (true) {
+                        withFrameNanos { }
+                        if (player.isReleased) break
+                        val position = player.currentPosition
+                        val render = externalAss.videoTimeCallback
+                        if (render != null && position >= 0 && position != lastPosition) {
+                            render(position * 1_000)
+                            lastPosition = position
+                        }
+                    }
+                }
+            }
             if (player !is MpvPlayer) {
                 AndroidView(
                     factory = ::TextSubtitleView,

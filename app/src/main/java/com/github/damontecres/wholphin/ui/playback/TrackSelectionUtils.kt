@@ -29,7 +29,6 @@ object TrackSelectionUtils {
         source: MediaSourceInfo,
         legacyExternalIds: Boolean = true,
         selectSubtitle: Boolean = true,
-        retainedAudioFormat: Format? = null,
         sidecarCueDisplayed: Boolean = false,
     ): TrackSelectionResult {
         val paramsBuilder = trackSelectionParams.buildUpon()
@@ -89,27 +88,7 @@ object TrackSelectionUtils {
             }
 
         val audioSelected =
-            if (retainedAudioFormat != null) {
-                val match =
-                    tracks.groups.firstNotNullOfOrNull { group ->
-                        if (group.type != C.TRACK_TYPE_AUDIO) return@firstNotNullOfOrNull null
-                        group.trackFormats.indices
-                            .firstOrNull { index ->
-                                group.isTrackSupported(index) && group.getTrackFormat(index).matchesRetainedAudio(retainedAudioFormat)
-                            }?.let { group to it }
-                    }
-                if (match == null) {
-                    if (tracks.hasSelectedSupportedAudio()) TrackSelected.SELECTED else TrackSelected.NOT_FOUND
-                } else {
-                    val (group, index) = match
-                    if (!group.isTrackSelected(index)) {
-                        paramsBuilder
-                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
-                    }
-                    TrackSelected.SELECTED
-                }
-            } else if (audioIndex != null && audioIndex >= 0) {
+            if (audioIndex != null && audioIndex >= 0) {
                 val chosenTrack = findAudioGroup(tracks, source, audioIndex)
                 val supportedIndex = chosenTrack?.let { group -> (0 until group.length).firstOrNull { group.isTrackSupported(it) } }
                 when {
@@ -136,9 +115,6 @@ object TrackSelectionUtils {
             }
         return TrackSelectionResult(paramsBuilder.build(), audioSelected, subtitleSelected)
     }
-
-    private fun Format.matchesRetainedAudio(previous: Format): Boolean =
-        this == previous || (id != null && id == previous.id && sampleMimeType == previous.sampleMimeType)
 
     internal fun Tracks.hasSelectedSupportedAudio(): Boolean =
         groups.any { group ->
