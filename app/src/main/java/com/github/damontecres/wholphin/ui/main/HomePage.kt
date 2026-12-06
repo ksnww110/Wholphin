@@ -295,7 +295,10 @@ fun HomePageContent(
         HomePageHeader(
             item = focusedItem,
             showLogo = showLogo,
-            modifier = HeaderUtils.modifier,
+            modifier =
+                Modifier
+                    .padding(HeaderUtils.padding)
+                    .height(200.dp),
         )
     },
     onClickViewMore: (RowColumn, HomeRowLoadingState.Success) -> Unit = { _, _ -> },
@@ -544,7 +547,6 @@ fun HomePageHeader(
     showLogo: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val isEpisode = item?.type == BaseItemKind.EPISODE
     val title =
         remember(item?.id) {
             when (item?.type) {
@@ -569,7 +571,6 @@ fun HomePageHeader(
         title = title,
         subtitle = subtitle,
         overview = item?.data?.overview,
-        overviewTwoLines = isEpisode,
         quickDetails = item?.ui?.quickDetails,
         timeRemaining = item?.timeRemainingOrRuntime,
         endsAt = item?.data?.endDate,
@@ -584,7 +585,6 @@ fun HomePageHeader(
     title: String?,
     subtitle: String?,
     overview: String?,
-    overviewTwoLines: Boolean,
     quickDetails: QuickDetailsData?,
     timeRemaining: Duration?,
     endsAt: DateTime?,
@@ -612,22 +612,18 @@ fun HomePageHeader(
                 EpisodeName(subtitle)
             }
             QuickDetails(quickDetails, timeRemaining, endsAt = endsAt)
-            val overviewModifier =
-                Modifier
-                    .padding(0.dp)
-                    .height(48.dp + if (!overviewTwoLines) 12.dp else 0.dp)
-                    .width(400.dp)
+            val overviewModifier = Modifier.width(400.dp)
             if (overview.isNotNullOrBlank()) {
                 Text(
                     text = overview,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (overviewTwoLines) 2 else 3,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier = overviewModifier,
                 )
             } else {
-                Spacer(overviewModifier)
+                Spacer(overviewModifier.height(60.dp))
             }
         }
     }

@@ -15,6 +15,10 @@ import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
 import org.jellyfin.sdk.model.deviceprofile.DeviceProfileBuilder
 import org.jellyfin.sdk.model.deviceprofile.buildDeviceProfile
 
+// Jellyfin reports HEVC level 6.1 as 183. Let ExoPlayer try Main 10 streams through
+// this level even when Android underreports the decoder limit, as seen on MRX-AL09.
+private const val MIN_HEVC_MAIN10_DIRECT_PLAY_LEVEL = 183
+
 private val downmixSupportedAudioCodecs =
     arrayOf(
         Codec.Audio.AAC,
@@ -97,7 +101,7 @@ fun createDeviceProfile(
     val supportsHevc = mediaTest.supportsHevc()
     val supportsHevcMain10 = mediaTest.supportsHevcMain10()
     val hevcMainLevel = mediaTest.getHevcMainLevel()
-    val hevcMain10Level = mediaTest.getHevcMain10Level()
+    val hevcMain10Level = maxOf(mediaTest.getHevcMain10Level(), MIN_HEVC_MAIN10_DIRECT_PLAY_LEVEL)
     val supportsAVC = mediaTest.supportsAVC()
     val supportsAVCHigh10 = mediaTest.supportsAVCHigh10() || supportsHi10P52
     val avcMainLevel = mediaTest.getAVCMainLevel()
