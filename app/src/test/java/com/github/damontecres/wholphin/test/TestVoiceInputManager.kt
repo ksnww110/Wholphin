@@ -41,7 +41,7 @@ import org.robolectric.annotation.Config
  * without requiring a real microphone or emulator.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [28])
+@Config(manifest = Config.NONE, sdk = [30])
 class TestVoiceInputManager {
     private lateinit var activity: Activity
     private lateinit var speechRecognizer: SpeechRecognizer
