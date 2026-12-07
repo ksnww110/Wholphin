@@ -82,7 +82,7 @@ fun CollectionFolderViewScope.CollectionFolderGrid(
                         Modifier
                             .fillMaxWidth()
                             .height(200.dp)
-                            .padding(HeaderUtils.padding),
+                            .padding(start = HeaderUtils.startPadding, top = HeaderUtils.topPadding),
                 )
             }
             CardGrid(
