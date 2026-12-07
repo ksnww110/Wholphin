@@ -8,11 +8,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.ui.components.BasicDialog
+import com.github.damontecres.wholphin.ui.components.ListItemWrapper
 import com.github.damontecres.wholphin.ui.main.settings.TitleText
 import com.github.damontecres.wholphin.ui.preferences.SwitchColors
 import com.github.damontecres.wholphin.ui.titleStringRes
@@ -60,7 +60,7 @@ fun SearchTypeOptionsDialogContent(
         LazyColumn {
             items(searchableTypes) { searchableType ->
                 val checked = searchableType !in excludedSearchableTypes
-                ListItem(
+                ListItemWrapper(
                     enabled = true,
                     selected = false,
                     onClick = { onClick.invoke(searchableType) },
@@ -70,7 +70,7 @@ fun SearchTypeOptionsDialogContent(
                     trailingContent = {
                         Switch(
                             checked = checked,
-                            onCheckedChange = {},
+                            onCheckedChange = null,
                             colors = SwitchColors(),
                         )
                     },
@@ -78,7 +78,7 @@ fun SearchTypeOptionsDialogContent(
             }
             if (discoverAvailable) {
                 item {
-                    ListItem(
+                    ListItemWrapper(
                         enabled = true,
                         selected = false,
                         onClick = onClickDiscover,
@@ -88,7 +88,7 @@ fun SearchTypeOptionsDialogContent(
                         trailingContent = {
                             Switch(
                                 checked = discoverEnabled,
-                                onCheckedChange = {},
+                                onCheckedChange = null,
                                 colors = SwitchColors(),
                             )
                         },

@@ -50,12 +50,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.DrawerState
 import androidx.tv.material3.DrawerValue
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.NavigationDrawerItemColors
 import androidx.tv.material3.NavigationDrawerItemDefaults
 import androidx.tv.material3.NavigationDrawerScope
 import androidx.tv.material3.rememberDrawerState
+import com.github.damontecres.wholphin.ui.components.ListItemWrapper
 
 /**
  * This is a re-implementation of [androidx.tv.material3.ModalNavigationDrawer].
@@ -171,7 +171,7 @@ internal fun NavigationDrawerScope.NavigationDrawerItem(
             NavigationDrawerItemDefaults.ContainerHeightTwoLine
         }
 
-    ListItem(
+    ListItemWrapper(
         selected = selected,
         onClick = onClick,
         headlineContent = content,

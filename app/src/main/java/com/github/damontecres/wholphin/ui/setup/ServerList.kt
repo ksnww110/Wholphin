@@ -35,6 +35,7 @@ import com.github.damontecres.wholphin.data.model.JellyfinServer
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.components.CircularProgress
+import com.github.damontecres.wholphin.ui.components.touchActivation
 import org.jellyfin.sdk.model.api.PublicSystemInfo
 import java.util.UUID
 
@@ -132,7 +133,7 @@ fun ServerIconCard(
             onClick = onClick,
             onLongClick = if (allowDelete) onLongClick else null,
             interactionSource = interactionSource,
-            modifier = Modifier.size(cardSize),
+            modifier = Modifier.size(cardSize).touchActivation(onClick, if (allowDelete) onLongClick else null),
             shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
             colors =
                 ClickableSurfaceDefaults.colors(
@@ -266,6 +267,7 @@ fun AddServerCard(
             modifier =
                 Modifier
                     .size(cardSize)
+                    .touchActivation(onClick)
                     .testTag("add_server"),
             shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
             colors =

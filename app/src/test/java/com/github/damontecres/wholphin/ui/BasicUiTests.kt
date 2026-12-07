@@ -5,24 +5,30 @@ import android.content.pm.ActivityInfo
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.test.core.app.ApplicationProvider
+import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.ScreensaverState
 import com.github.damontecres.wholphin.services.SetupDestination
 import com.github.damontecres.wholphin.services.SetupNavigationManager
 import com.github.damontecres.wholphin.test.TestActivity
+import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.setup.SwitchServerContent
 import com.github.damontecres.wholphin.ui.setup.SwitchServerViewModel
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
@@ -126,6 +132,37 @@ class BasicUiTests {
     @After
     fun tearDown() {
         WholphinDispatchers.reset()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `button activates once by remote and touch and supports touch long press`() {
+        var clicks = 0
+        var longPresses = 0
+        composeTestRule.setContent {
+            WholphinTheme {
+                Button(
+                    onClick = { clicks++ },
+                    onLongClick = { longPresses++ },
+                    modifier = Modifier.testTag("touch_button"),
+                ) {
+                    Text("Play")
+                }
+            }
+        }
+
+        val button = composeTestRule.onNodeWithTag("touch_button")
+        button.requestFocus().performClickEnter()
+        composeTestRule.runOnIdle { Assert.assertEquals(1, clicks) }
+
+        button.performTouchInput { click() }
+        composeTestRule.runOnIdle { Assert.assertEquals(2, clicks) }
+
+        button.performTouchInput { longClick() }
+        composeTestRule.runOnIdle {
+            Assert.assertEquals(2, clicks)
+            Assert.assertEquals(1, longPresses)
+        }
     }
 
     /**

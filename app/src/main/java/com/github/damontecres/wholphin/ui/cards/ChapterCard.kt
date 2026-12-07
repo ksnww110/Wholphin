@@ -22,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.times
-import androidx.tv.material3.Card
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
@@ -59,7 +58,7 @@ fun ChapterCard(
             )
         }
     var width by remember { mutableStateOf(AspectRatios.WIDE * cardHeight) }
-    Card(
+    TouchCard(
         modifier = modifier.height(cardHeight),
         onClick = onClick,
         onLongClick = onLongClick,

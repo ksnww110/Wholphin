@@ -86,7 +86,7 @@ fun Button(
     content: @Composable RowScope.() -> Unit,
 ) {
     Surface(
-        modifier = modifier.semantics { role = Role.Button },
+        modifier = modifier.touchActivation(onClick, onLongClick, enabled).semantics { role = Role.Button },
         onClick = onClick,
         onLongClick = onLongClick,
         enabled = enabled,

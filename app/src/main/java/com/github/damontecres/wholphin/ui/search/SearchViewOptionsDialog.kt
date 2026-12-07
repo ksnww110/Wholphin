@@ -17,12 +17,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import androidx.tv.material3.surfaceColorAtElevation
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.ui.components.ListItemWrapper
 import com.github.damontecres.wholphin.ui.preferences.SwitchColors
 
 @Composable
@@ -57,7 +57,7 @@ fun SearchViewOptionsDialog(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
 
-                ListItem(
+                ListItemWrapper(
                     selected = false,
                     headlineContent = {
                         Text(stringResource(R.string.combined_search_results))
@@ -82,7 +82,7 @@ fun SearchViewOptionsDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                ListItem(
+                ListItemWrapper(
                     selected = false,
                     headlineContent = {
                         Text(stringResource(R.string.show_voice_search_button))
@@ -107,7 +107,7 @@ fun SearchViewOptionsDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                ListItem(
+                ListItemWrapper(
                     selected = false,
                     headlineContent = {
                         Text(stringResource(R.string.include_types))

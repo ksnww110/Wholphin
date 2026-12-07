@@ -34,6 +34,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.ui.components.touchActivation
 import com.github.damontecres.wholphin.ui.formatTime
 import com.github.damontecres.wholphin.ui.playback.ControllerViewState
 import com.github.damontecres.wholphin.ui.playback.PlaybackDialogType
@@ -99,6 +100,7 @@ fun PlaybackController(
                     modifier =
                         Modifier
                             .padding(start = 16.dp, top = 0.dp)
+                            .touchActivation(onClick = { onChangeState(nextState) })
                             .onFocusChanged {
                                 if (it.isFocused) onChangeState.invoke(nextState)
                             }.focusable(),
@@ -112,6 +114,7 @@ fun PlaybackController(
                     modifier =
                         Modifier
                             .padding(start = 16.dp, top = 0.dp)
+                            .touchActivation(onClick = { onChangeState(nextState) })
                             .onFocusChanged {
                                 if (it.isFocused) onChangeState.invoke(nextState)
                             }.focusable(),

@@ -28,9 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Switch
@@ -45,7 +43,9 @@ import com.github.damontecres.wholphin.ui.cards.PartiallyAvailableIndicator
 import com.github.damontecres.wholphin.ui.cards.PendingIndicator
 import com.github.damontecres.wholphin.ui.components.BasicDialog
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
+import com.github.damontecres.wholphin.ui.components.ListItemWrapper
 import com.github.damontecres.wholphin.ui.components.LoadingPage
+import com.github.damontecres.wholphin.ui.components.TouchTvButton
 import com.github.damontecres.wholphin.ui.formatSeasonNumber
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import com.github.damontecres.wholphin.ui.tryRequestFocus
@@ -169,7 +169,7 @@ fun RequestSeasons(
                             onClick = { is4k = !is4k },
                         )
                     }
-                    Button(
+                    TouchTvButton(
                         onClick = ::submit,
                         enabled = selectedSeasons.isNotEmpty(),
                     ) {
@@ -250,7 +250,7 @@ fun RequestSeasons(
                                 .fillMaxWidth()
                                 .padding(vertical = 8.dp),
                     ) {
-                        Button(
+                        TouchTvButton(
                             onClick = ::submit,
                             enabled = selectedSeasons.isNotEmpty(),
                         ) {
@@ -272,7 +272,7 @@ fun SeasonListItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    ListItem(
+    ListItemWrapper(
         enabled = season.editable,
         selected = false,
         headlineContent = {
@@ -374,7 +374,7 @@ fun ClickSwitch(
         ) {
             Switch(
                 checked = checked,
-                onCheckedChange = {},
+                onCheckedChange = null,
                 modifier = Modifier.padding(end = 8.dp),
             )
             Text(

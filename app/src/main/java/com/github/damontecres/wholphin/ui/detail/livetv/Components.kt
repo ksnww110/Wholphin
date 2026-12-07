@@ -29,6 +29,7 @@ import androidx.tv.material3.surfaceColorAtElevation
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.ui.FontAwesome
+import com.github.damontecres.wholphin.ui.components.touchActivation
 import com.github.damontecres.wholphin.ui.formatSeasonEpisode
 import java.time.LocalDateTime
 
@@ -77,6 +78,7 @@ fun Program(
             ),
         modifier =
             modifier
+                .touchActivation(onClick, onLongClick)
                 .padding(2.dp)
                 .fillMaxSize(),
     ) {
@@ -161,6 +163,7 @@ fun Channel(
             ),
         modifier =
             modifier
+                .touchActivation(onClick, onLongClick)
                 .background(MaterialTheme.colorScheme.background)
                 .padding(2.dp)
                 .fillMaxSize(),

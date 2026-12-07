@@ -20,8 +20,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
@@ -33,8 +31,10 @@ import com.github.damontecres.wholphin.ui.components.DialogParams
 import com.github.damontecres.wholphin.ui.components.DialogPopup
 import com.github.damontecres.wholphin.ui.components.DialogPopupContent
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
+import com.github.damontecres.wholphin.ui.components.ListItemWrapper
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.components.SelectedLeadingContent
+import com.github.damontecres.wholphin.ui.components.TouchTvButton
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.LoadingState
@@ -198,7 +198,7 @@ private fun RequestMovieWithOptions(
                             onClick = { is4k = !is4k },
                         )
                     }
-                    Button(
+                    TouchTvButton(
                         onClick = {
                             onSubmit.invoke(MovieRequest(data, movie.id, is4k, profile?.id, folder?.path))
                         },
@@ -248,7 +248,7 @@ fun ChooseProfile(
     val defaultStr = stringResource(R.string.is_default)
     val qualityProfileStr = stringResource(R.string.quality_profile)
     var showProfileDialog by remember { mutableStateOf(false) }
-    ListItem(
+    ListItemWrapper(
         selected = false,
         headlineContent = {
             Text(qualityProfileStr)
@@ -308,7 +308,7 @@ fun ChooseFolder(
     val defaultStr = stringResource(R.string.is_default)
     val rootFolderStr = stringResource(R.string.root_folder)
     var showFolderDialog by remember { mutableStateOf(false) }
-    ListItem(
+    ListItemWrapper(
         selected = false,
         headlineContent = {
             Text(rootFolderStr)

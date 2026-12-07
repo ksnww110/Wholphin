@@ -13,10 +13,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.res.stringResource
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.services.SuggestionsWorker
+import com.github.damontecres.wholphin.ui.components.ListItemWrapper
 import com.github.damontecres.wholphin.ui.ifElse
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import org.jellyfin.sdk.model.api.CollectionType
@@ -39,7 +39,7 @@ fun HomeLibraryRowTypeList(
                     .focusRestorer(firstFocus),
         ) {
             itemsIndexed(items) { index, rowType ->
-                ListItem(
+                ListItemWrapper(
                     selected = false,
                     headlineContent = {
                         Text(

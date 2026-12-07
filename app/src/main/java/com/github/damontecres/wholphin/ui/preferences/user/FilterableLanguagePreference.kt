@@ -20,10 +20,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.ui.components.ListItemWrapper
 import com.github.damontecres.wholphin.ui.components.SearchEditTextBox
 import com.github.damontecres.wholphin.ui.components.SelectedLeadingContent
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
@@ -103,7 +103,7 @@ fun FilterableLanguagePreference(
                 if (option is PreferredLanguageType.Divider) {
                     HorizontalDivider()
                 } else {
-                    ListItem(
+                    ListItemWrapper(
                         selected = false,
                         onClick = {
                             onClickOption.invoke(option)

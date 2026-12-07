@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -62,7 +61,7 @@ fun GenreCard(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val background = rememberIdColor(genreId).copy(alpha = .6f)
-    Card(
+    TouchCard(
         modifier = modifier,
         onClick = onClick,
         onLongClick = onLongClick,

@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 
 object HeaderUtils {
     val topPadding = 48.dp
+    val browsingTopPadding = 28.dp
     val bottomPadding = 32.dp
     val startPadding = 8.dp
 

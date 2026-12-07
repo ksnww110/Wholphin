@@ -95,6 +95,7 @@ import com.github.damontecres.wholphin.ui.playback.overlay.DpadSeekOverlay
 import com.github.damontecres.wholphin.ui.playback.overlay.PauseIndicator
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackAction
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackOverlay
+import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackTouchOverlay
 import com.github.damontecres.wholphin.ui.playback.overlay.SkipIndicator
 import com.github.damontecres.wholphin.ui.playback.overlay.SkipSegmentButton
 import com.github.damontecres.wholphin.ui.playback.overlay.rememberSeekBarState
@@ -550,6 +551,23 @@ fun PlaybackPageContent(
                 currentSegment = state.currentSegment?.segment,
                 showClock = preferences.appPreferences.interfacePreferences.showClock,
                 analyticsState = state.analyticsState,
+            )
+
+            PlaybackTouchOverlay(
+                player = player,
+                enabled =
+                    state.nextUp == null && playbackDialog == null && !showSubtitleStyle &&
+                        subtitleSearchState.status == SubtitleSearchStatus.Inactive,
+                onTap = {
+                    if (controllerViewState.controlsVisible) {
+                        controllerViewState.hideControls()
+                    } else {
+                        skipIndicatorDuration = 0
+                        controllerViewState.showControls()
+                    }
+                },
+                onInteraction = viewModel::reportInteraction,
+                modifier = Modifier.matchParentSize().zIndex(.5f),
             )
 
             val externalAss = state.externalAss

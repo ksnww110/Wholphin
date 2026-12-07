@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.NavigationDrawerScope
@@ -35,6 +34,7 @@ import com.github.damontecres.wholphin.preferences.AppThemeColors
 import com.github.damontecres.wholphin.ui.AspectRatios
 import com.github.damontecres.wholphin.ui.cards.SeasonCard
 import com.github.damontecres.wholphin.ui.cards.WatchedIcon
+import com.github.damontecres.wholphin.ui.components.ListItemWrapper
 import com.github.damontecres.wholphin.ui.nav.NavDrawerItem
 import com.github.damontecres.wholphin.ui.nav.NavItem
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackButton
@@ -294,14 +294,14 @@ private fun ThemeExample(theme: AppThemeColors) {
                     Column(
                         modifier = Modifier.background(MaterialTheme.colorScheme.surface),
                     ) {
-                        ListItem(
+                        ListItemWrapper(
                             selected = false,
                             enabled = true,
                             headlineContent = { Text("Headline content") },
                             supportingContent = { Text("Support content") },
                             onClick = {},
                         )
-                        ListItem(
+                        ListItemWrapper(
                             selected = true,
                             enabled = true,
                             headlineContent = { Text("Headline content") },

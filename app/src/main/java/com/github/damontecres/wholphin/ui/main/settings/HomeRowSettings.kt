@@ -23,7 +23,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.HomeRowConfig
@@ -38,6 +37,7 @@ import com.github.damontecres.wholphin.ui.AspectRatio
 import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.components.BasicDialog
+import com.github.damontecres.wholphin.ui.components.ListItemWrapper
 import com.github.damontecres.wholphin.ui.components.ViewOptionImageType
 import com.github.damontecres.wholphin.ui.components.toAnnotatedString
 import com.github.damontecres.wholphin.ui.data.BoxSetSortOptions
@@ -168,7 +168,7 @@ private fun LazyListScope.addAdditionalConfig(
                         )
                     }
                 var showDialog by remember { mutableStateOf(false) }
-                ListItem(
+                ListItemWrapper(
                     selected = false,
                     onClick = { showDialog = true },
                     headlineContent = {
@@ -226,7 +226,7 @@ fun ByParentSortDialogContent(
         modifier = modifier,
     ) {
         items(BoxSetSortOptions) { sort ->
-            ListItem(
+            ListItemWrapper(
                 selected = sort == current.sort,
                 onClick = { onClick.invoke(sort) },
                 leadingContent = {

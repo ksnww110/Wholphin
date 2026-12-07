@@ -56,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Icon
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -299,7 +298,7 @@ fun DialogPopupContent(
                     is DialogItem -> {
                         val interactionSource = remember { MutableInteractionSource() }
                         val focused by interactionSource.collectIsFocusedAsState()
-                        ListItem(
+                        ListItemWrapper(
                             selected = item.selected,
                             enabled = !waiting && item.enabled,
                             onClick = {

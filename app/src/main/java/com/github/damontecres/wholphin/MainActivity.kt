@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.setContent
@@ -92,6 +93,7 @@ import kotlin.time.Duration.Companion.milliseconds
 class MainActivity : AppCompatActivity() {
     private val viewModel: MainActivityViewModel by viewModels()
     private val playExternalViewModel: PlayExternalViewModel by viewModels()
+    private var wakingFromTouch = false
 
     @Inject
     lateinit var userPreferencesDataStore: DataStore<AppPreferences>
@@ -294,6 +296,21 @@ class MainActivity : AppCompatActivity() {
             screensaverService.pulse()
             return super.dispatchKeyEvent(event)
         }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            wakingFromTouch = screensaverService.state.value.run { show || showDim }
+            if (wakingFromTouch) screensaverService.stop(false)
+            screensaverService.pulse()
+        }
+        if (wakingFromTouch) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                wakingFromTouch = false
+            }
+            return true
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onResume() {

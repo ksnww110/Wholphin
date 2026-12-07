@@ -297,8 +297,11 @@ fun HomePageContent(
             showLogo = showLogo,
             modifier =
                 Modifier
-                    .padding(HeaderUtils.padding)
-                    .height(200.dp),
+                    .padding(
+                        start = HeaderUtils.startPadding,
+                        top = HeaderUtils.browsingTopPadding,
+                        bottom = HeaderUtils.bottomPadding,
+                    ).height(200.dp),
         )
     },
     onClickViewMore: (RowColumn, HomeRowLoadingState.Success) -> Unit = { _, _ -> },

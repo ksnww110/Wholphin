@@ -51,7 +51,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
@@ -59,6 +58,7 @@ import com.github.damontecres.wholphin.preferences.BackgroundStyle
 import com.github.damontecres.wholphin.preferences.SubtitleFontRecord
 import com.github.damontecres.wholphin.preferences.SubtitlePreferences
 import com.github.damontecres.wholphin.preferences.resetSubtitles
+import com.github.damontecres.wholphin.ui.components.ListItemWrapper
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import kotlinx.coroutines.launch
 import java.io.File
@@ -512,7 +512,7 @@ private fun AdjustableRow(
 ) {
     val decreaseLabel = stringResource(R.string.subtitle_decrease)
     val increaseLabel = stringResource(R.string.subtitle_increase)
-    ListItem(
+    ListItemWrapper(
         selected = false,
         onClick = reset,
         headlineContent = { Text(title) },
@@ -559,7 +559,7 @@ private fun PanelItem(
     selected: Boolean = false,
     enabled: Boolean = true,
 ) {
-    ListItem(
+    ListItemWrapper(
         selected = selected,
         onClick = onClick,
         enabled = enabled,

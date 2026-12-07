@@ -4,7 +4,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.tv.material3.ListItem
+import com.github.damontecres.wholphin.ui.components.ListItemWrapper
 
 @Composable
 fun ClickPreference(
@@ -15,7 +15,7 @@ fun ClickPreference(
     onLongClick: (() -> Unit)? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
-    ListItem(
+    ListItemWrapper(
         selected = false,
         onClick = onClick,
         onLongClick = onLongClick,

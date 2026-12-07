@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -56,6 +55,8 @@ import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.components.DialogItem
 import com.github.damontecres.wholphin.ui.components.DialogPopup
+import com.github.damontecres.wholphin.ui.components.TouchTvButton
+import com.github.damontecres.wholphin.ui.components.touchActivation
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import com.github.damontecres.wholphin.ui.toServerString
@@ -128,7 +129,7 @@ fun UserList(
                     .fillMaxWidth()
                     .padding(vertical = 8.dp),
         ) {
-            Button(
+            TouchTvButton(
                 onClick = { onSwitchServer.invoke() },
                 modifier = Modifier.width(200.dp), // Fixed width for consistency
             ) {
@@ -212,7 +213,7 @@ private fun UserIconCard(
             onClick = onClick,
             onLongClick = onLongClick,
             interactionSource = interactionSource,
-            modifier = Modifier.size(cardSize),
+            modifier = Modifier.size(cardSize).touchActivation(onClick, onLongClick),
             shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
             colors =
                 ClickableSurfaceDefaults.colors(
@@ -380,7 +381,7 @@ private fun AddUserCard(
         Surface(
             onClick = onClick,
             interactionSource = interactionSource,
-            modifier = Modifier.size(cardSize),
+            modifier = Modifier.size(cardSize).touchActivation(onClick),
             shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
             colors =
                 ClickableSurfaceDefaults.colors(

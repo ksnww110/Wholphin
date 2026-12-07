@@ -59,7 +59,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
@@ -67,6 +66,7 @@ import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.FontAwesome
+import com.github.damontecres.wholphin.ui.components.TouchTvButton
 import com.github.damontecres.wholphin.ui.ifElse
 import com.github.damontecres.wholphin.ui.playback.isBackwardButton
 import com.github.damontecres.wholphin.ui.playback.isForwardButton
@@ -494,7 +494,7 @@ fun JumpButton(
     jumpClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Button(
+    TouchTvButton(
         modifier = modifier.width(40.dp),
         contentPadding = PaddingValues(4.dp),
         onClick = {
@@ -574,7 +574,7 @@ fun AlphabetButtons(
                         .clip(CircleShape)
                         .alpha(itemAlpha),
             ) {
-                Button(
+                TouchTvButton(
                     modifier =
                         Modifier
                             .size(letterButtonSize)

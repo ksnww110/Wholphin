@@ -18,9 +18,12 @@ package com.github.damontecres.wholphin.ui.playback.overlay
  * limitations under the License.
  */
 
+import android.content.pm.PackageManager
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +38,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -43,6 +47,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import com.github.damontecres.wholphin.ui.playback.ControllerViewState
@@ -50,7 +56,10 @@ import com.github.damontecres.wholphin.ui.playback.calculateSeekAccelerationMult
 import com.github.damontecres.wholphin.ui.playback.isDpadLeft
 import com.github.damontecres.wholphin.ui.playback.isDpadRight
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import timber.log.Timber
+import kotlin.math.abs
+import kotlin.math.roundToLong
 import kotlin.time.Duration
 
 /**
@@ -160,7 +169,7 @@ fun IntervalSeekBarImpl(
 
     SeekBarDisplay(
         enabled = enabled,
-        progress = (progressToUse.toDouble() / durationMs).toFloat(),
+        progress = if (durationMs > 0L) (progressToUse.toDouble() / durationMs).toFloat() else 0f,
         bufferedProgress = bufferedProgress,
         durationMs = durationMs,
         onLeft = { multiplier ->
@@ -178,6 +187,13 @@ fun IntervalSeekBarImpl(
             hasSeeked = true
             onSeek(seekPositionMs)
         },
+        onTouchSeek = { fraction ->
+            controllerViewState.pulseControls()
+            seekPositionMs = (fraction.toDouble() * durationMs).roundToLong()
+            hasSeeked = false
+            onSeek(seekPositionMs)
+        },
+        onTouchInteraction = { controllerViewState.pulseControls() },
         interactionSource = interactionSource,
         modifier = modifier,
     )
@@ -199,6 +215,8 @@ private fun SeekBarDisplay(
     interactionSource: MutableInteractionSource,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onTouchSeek: ((Float) -> Unit)? = null,
+    onTouchInteraction: () -> Unit = {},
 ) {
     val color = MaterialTheme.colorScheme.border
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -209,14 +227,72 @@ private fun SeekBarDisplay(
     val animatedIndicatorHeight by animateDpAsState(
         targetValue = 6.dp.times((if (isFocused) 2f else 1f)),
     )
+    val packageManager = LocalContext.current.packageManager
+    val hasTouchscreen = remember(packageManager) { packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) }
+    val touchEnabled = enabled && durationMs > 0L && hasTouchscreen && onTouchSeek != null
+    val seekByTouch by rememberUpdatedState(onTouchSeek)
+    val pulseControls by rememberUpdatedState(onTouchInteraction)
+    var touchProgress by remember { mutableFloatStateOf(Float.NaN) }
+    var touchDragging by remember { mutableStateOf(false) }
+    LaunchedEffect(touchDragging, touchProgress) {
+        if (!touchDragging && !touchProgress.isNaN()) {
+            delay(1000L)
+            touchProgress = Float.NaN
+        }
+    }
+    val touchModifier =
+        if (touchEnabled) {
+            Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    pulseControls()
+                    var dragging = false
+                    var committed = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
+                            if (!change.pressed) {
+                                val fraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                change.consume()
+                                touchProgress = fraction
+                                seekByTouch?.invoke(fraction)
+                                committed = true
+                                break
+                            }
+                            if (!dragging) {
+                                val movement = change.position - down.position
+                                val slop = viewConfiguration.touchSlop
+                                if (abs(movement.y) > slop && abs(movement.y) >= abs(movement.x)) break
+                                if (abs(movement.x) <= slop) continue
+                                dragging = true
+                                touchDragging = true
+                            }
+                            change.consume()
+                            touchProgress = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            pulseControls()
+                        }
+                    } finally {
+                        if (dragging) {
+                            touchDragging = false
+                            if (!committed) touchProgress = Float.NaN
+                        }
+                    }
+                }
+            }
+        } else {
+            Modifier
+        }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Canvas(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .height(animatedIndicatorHeight)
+                    .height(if (touchEnabled) 28.dp else animatedIndicatorHeight)
                     .padding(horizontal = 4.dp)
+                    .then(touchModifier)
                     .onPreviewKeyEvent { event ->
                         if (!isDpadLeft(event) && !isDpadRight(event)) {
                             Timber.v("Ignoring %s", event)
@@ -284,11 +360,13 @@ private fun SeekBarDisplay(
                     }.focusable(enabled = enabled, interactionSource = interactionSource),
             onDraw = {
                 val yOffset = size.height.div(2)
+                val thickness = animatedIndicatorHeight.toPx()
+                val displayProgress = if (touchProgress.isNaN()) progress else touchProgress
                 drawLine(
                     color = onSurface.copy(alpha = 0.25f),
                     start = Offset(x = 0f, y = yOffset),
                     end = Offset(x = size.width, y = yOffset),
-                    strokeWidth = size.height,
+                    strokeWidth = thickness,
                     cap = StrokeCap.Round,
                 )
                 drawLine(
@@ -299,7 +377,7 @@ private fun SeekBarDisplay(
                             x = size.width.times(bufferedProgress),
                             y = yOffset,
                         ),
-                    strokeWidth = size.height,
+                    strokeWidth = thickness,
                     cap = StrokeCap.Round,
                 )
                 drawLine(
@@ -307,18 +385,18 @@ private fun SeekBarDisplay(
                     start = Offset(x = 0f, y = yOffset),
                     end =
                         Offset(
-                            x = size.width.times(progress),
+                            x = size.width.times(displayProgress),
                             y = yOffset,
                         ),
-                    strokeWidth = size.height,
+                    strokeWidth = thickness,
                     cap = StrokeCap.Round,
                 )
                 drawCircle(
                     color = Color.White,
-                    radius = size.height + 2,
+                    radius = thickness + 2,
                     center =
                         Offset(
-                            x = size.width.times(progress),
+                            x = size.width.times(displayProgress),
                             y = yOffset,
                         ),
                 )

@@ -384,7 +384,7 @@ private fun VoiceSearchOverlay(
                     if (errorMessage != null && isRetryable) {
                         OutlinedButton(
                             onClick = onRetry,
-                            modifier = Modifier.padding(top = 16.dp),
+                            modifier = Modifier.padding(top = 16.dp).touchActivation(onRetry),
                             shape = ButtonDefaults.shape(RoundedCornerShape(50)),
                             colors =
                                 OutlinedButtonDefaults.colors(

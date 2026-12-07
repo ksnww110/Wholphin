@@ -21,7 +21,7 @@ import androidx.tv.material3.ListItemShape
 @Composable
 @NonRestartableComposable
 fun ListItemWrapper(
-    dense: Boolean,
+    dense: Boolean = false,
     selected: Boolean,
     onClick: () -> Unit,
     headlineContent: @Composable () -> Unit,
@@ -39,44 +39,47 @@ fun ListItemWrapper(
     border: ListItemBorder = ListItemDefaults.border(),
     glow: ListItemGlow = ListItemDefaults.glow(),
     interactionSource: MutableInteractionSource? = null,
-) = if (dense) {
-    DenseListItem(
-        selected = selected,
-        onClick = onClick,
-        headlineContent = headlineContent,
-        modifier = modifier,
-        enabled = enabled,
-        onLongClick = onLongClick,
-        overlineContent = overlineContent,
-        supportingContent = supportingContent,
-        leadingContent = leadingContent,
-        trailingContent = trailingContent,
-        tonalElevation = tonalElevation,
-        shape = shape,
-        colors = colors,
-        scale = scale,
-        border = border,
-        glow = glow,
-        interactionSource = interactionSource,
-    )
-} else {
-    ListItem(
-        selected = selected,
-        onClick = onClick,
-        headlineContent = headlineContent,
-        modifier = modifier,
-        enabled = enabled,
-        onLongClick = onLongClick,
-        overlineContent = overlineContent,
-        supportingContent = supportingContent,
-        leadingContent = leadingContent,
-        trailingContent = trailingContent,
-        tonalElevation = tonalElevation,
-        shape = shape,
-        colors = colors,
-        scale = scale,
-        border = border,
-        glow = glow,
-        interactionSource = interactionSource,
-    )
+) {
+    val itemModifier = modifier.touchActivation(onClick, onLongClick, enabled)
+    if (dense) {
+        DenseListItem(
+            selected = selected,
+            onClick = onClick,
+            headlineContent = headlineContent,
+            modifier = itemModifier,
+            enabled = enabled,
+            onLongClick = onLongClick,
+            overlineContent = overlineContent,
+            supportingContent = supportingContent,
+            leadingContent = leadingContent,
+            trailingContent = trailingContent,
+            tonalElevation = tonalElevation,
+            shape = shape,
+            colors = colors,
+            scale = scale,
+            border = border,
+            glow = glow,
+            interactionSource = interactionSource,
+        )
+    } else {
+        ListItem(
+            selected = selected,
+            onClick = onClick,
+            headlineContent = headlineContent,
+            modifier = itemModifier,
+            enabled = enabled,
+            onLongClick = onLongClick,
+            overlineContent = overlineContent,
+            supportingContent = supportingContent,
+            leadingContent = leadingContent,
+            trailingContent = trailingContent,
+            tonalElevation = tonalElevation,
+            shape = shape,
+            colors = colors,
+            scale = scale,
+            border = border,
+            glow = glow,
+            interactionSource = interactionSource,
+        )
+    }
 }

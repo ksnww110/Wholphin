@@ -530,6 +530,7 @@
     <string name="image_subtitle_opacity">Image subtitle opacity</string>
 
     <string name="brightness">Brightness</string>
+    <string name="playback_volume">Volume</string>
     <string name="contrast">Contrast</string>
     <string name="saturation">Saturation</string>
     <string name="hue">Hue</string>

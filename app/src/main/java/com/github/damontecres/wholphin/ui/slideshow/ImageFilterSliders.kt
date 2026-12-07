@@ -25,13 +25,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.VideoFilter
 import com.github.damontecres.wholphin.ui.components.SliderBar
 import com.github.damontecres.wholphin.ui.components.SliderColors
+import com.github.damontecres.wholphin.ui.components.TouchTvButton
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 
 const val DRAG_THROTTLE_DELAY = 50L
@@ -167,20 +167,20 @@ fun ImageFilterSliders(
                     modifier = Modifier,
                 ) {
                     if (showSaveButton) {
-                        Button(
+                        TouchTvButton(
                             onClick = onClickSave,
                         ) {
                             Text(text = stringResource(R.string.save))
                         }
                     }
                     if (showSaveGalleryButton) {
-                        Button(
+                        TouchTvButton(
                             onClick = onClickSaveGallery,
                         ) {
                             Text(text = stringResource(R.string.save_for_album))
                         }
                     }
-                    Button(
+                    TouchTvButton(
                         onClick = { onChange(VideoFilter()) },
                     ) {
                         Text(text = stringResource(R.string.reset))
