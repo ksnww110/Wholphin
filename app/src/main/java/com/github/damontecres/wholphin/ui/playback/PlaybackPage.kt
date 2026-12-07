@@ -1,11 +1,13 @@
 package com.github.damontecres.wholphin.ui.playback
 
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -52,12 +54,21 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -66,6 +77,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.core.view.children
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
@@ -76,7 +89,9 @@ import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPlayPauseButtonState
 import androidx.media3.ui.compose.state.rememberPresentationState
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import androidx.tv.material3.surfaceColorAtElevation
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.mpv.MpvPlayer
 import com.github.damontecres.wholphin.preferences.AssPlaybackMode
 import com.github.damontecres.wholphin.preferences.DpadSeekMode
@@ -118,6 +133,8 @@ import timber.log.Timber
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+
+private const val PLAYBACK_EXIT_WINDOW_MS = 3_000L
 
 /**
  * The actual playback page which shows media & playback controls
@@ -381,13 +398,57 @@ fun PlaybackPageContent(
     val showSegment =
         state.currentSegment?.interacted == false &&
             state.nextUp == null && !controllerViewState.controlsVisible && skipIndicatorDuration == 0L
-    BackHandler(showSegment) {
-        viewModel.updateSegment(state.currentSegment?.segment?.id, true)
+    val playbackDialogVisible =
+        playbackDialog != null || showSubtitleStyle || subtitleSearchState.status != SubtitleSearchStatus.Inactive
+    val handlePlaybackBack = state.nextUp == null && !playbackDialogVisible
+    val canConfirmExit = handlePlaybackBack && !controllerViewState.controlsVisible && !showSegment
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    var exitDeadline by remember(state.currentPlayback?.itemId) { mutableLongStateOf(0L) }
+    val pendingExit = exitDeadline
+    LaunchedEffect(canConfirmExit, pendingExit) {
+        if (pendingExit != 0L) {
+            if (canConfirmExit) delay((pendingExit - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            if (exitDeadline == pendingExit) exitDeadline = 0L
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { exitDeadline = 0L }
+
+    BackHandler(handlePlaybackBack) {
+        if (viewModel.navigationManager.backStack.lastOrNull() != destination) return@BackHandler
+        viewModel.reportInteraction()
+        val now = SystemClock.elapsedRealtime()
+        when {
+            controllerViewState.controlsVisible -> {
+                exitDeadline = 0L
+                controllerViewState.hideControls()
+            }
+
+            showSegment -> {
+                exitDeadline = 0L
+                viewModel.updateSegment(state.currentSegment?.segment?.id, true)
+            }
+
+            now < exitDeadline -> {
+                exitDeadline = 0L
+                viewModel.navigationManager.goBack()
+            }
+
+            else -> {
+                exitDeadline = now + PLAYBACK_EXIT_WINDOW_MS
+            }
+        }
     }
 
     Box(
         modifier
-            .background(if (state.nextUp == null) Color.Black else MaterialTheme.colorScheme.background),
+            .background(if (state.nextUp == null) Color.Black else MaterialTheme.colorScheme.background)
+            .onPreviewKeyEvent { event ->
+                if (event.key != Key.ButtonB || playbackDialogVisible || backDispatcher == null) return@onPreviewKeyEvent false
+                if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) {
+                    backDispatcher.onBackPressed()
+                }
+                true
+            },
     ) {
         val playerSize by animateFloatAsState(if (state.nextUp == null) 1f else .6f)
         Box(
@@ -395,7 +456,7 @@ fun PlaybackPageContent(
                 Modifier
                     .fillMaxSize(playerSize)
                     .align(Alignment.TopCenter)
-                    .onKeyEvent(keyHandler::onKeyEvent)
+                    .onKeyEvent { !isBackKey(it) && keyHandler.onKeyEvent(it) }
                     .focusRequester(focusRequester)
                     .focusable(),
         ) {
@@ -502,12 +563,7 @@ fun PlaybackPageContent(
                 }
             }
 
-            val controlsVisible =
-                remember(controllerViewState.controlsVisible, playbackDialog, subtitleSearchState, showSubtitleStyle) {
-                    controllerViewState.controlsVisible ||
-                        playbackDialog != null || showSubtitleStyle ||
-                        subtitleSearchState.status != SubtitleSearchStatus.Inactive
-                }
+            val controlsVisible = controllerViewState.controlsVisible || playbackDialogVisible
             if (!controlsVisible && skipIndicatorDuration == 0L) {
                 PauseIndicator(
                     player = player,
@@ -555,9 +611,7 @@ fun PlaybackPageContent(
 
             PlaybackTouchOverlay(
                 player = player,
-                enabled =
-                    state.nextUp == null && playbackDialog == null && !showSubtitleStyle &&
-                        subtitleSearchState.status == SubtitleSearchStatus.Inactive,
+                enabled = handlePlaybackBack,
                 onTap = {
                     if (controllerViewState.controlsVisible) {
                         controllerViewState.hideControls()
@@ -714,6 +768,21 @@ fun PlaybackPageContent(
                     modifier = Modifier.fillMaxSize().align(Alignment.TopCenter),
                 )
             }
+        }
+
+        if (canConfirmExit && exitDeadline != 0L) {
+            Text(
+                text = stringResource(R.string.playback_press_back_again),
+                color = Color.White,
+                style = MaterialTheme.typography.titleSmall,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 88.dp)
+                        .background(Color.Black.copy(alpha = .75f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
 
         // Ask to skip intros, etc button

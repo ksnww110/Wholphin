@@ -531,6 +531,7 @@
 
     <string name="brightness">Brightness</string>
     <string name="playback_volume">Volume</string>
+    <string name="playback_press_back_again">Press Back again to exit playback</string>
     <string name="contrast">Contrast</string>
     <string name="saturation">Saturation</string>
     <string name="hue">Hue</string>
